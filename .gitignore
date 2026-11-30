@@ -1,0 +1,5 @@
+﻿# personal data and local build leftovers
+data/
+__pycache__/
+check.js
+dist/
