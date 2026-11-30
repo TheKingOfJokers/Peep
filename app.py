@@ -1,0 +1,4996 @@
+"""
+Peep Bot - local desktop app.
+
+Serves index.html and a JSON/NDJSON API. Each agent talks to the AI provider
+configured for it and can use the tools in tools.py (modeled on OpenCode's
+tool set). Supports real streaming (SSE), explicit cancellation, heartbeats,
+and Lead-orchestrated multi-agent teams with subtasks, follow-ups, and live
+Discussion Rooms.
+
+Run:  python app.py
+No third-party packages are required. If `pywebview` is installed the app
+opens in its own window, otherwise it opens in your default browser.
+Optional: `pip install e2b-code-interpreter` adds a cloud code sandbox.
+"""
+
+from __future__ import annotations
+
+import atexit
+import base64
+import binascii
+import concurrent.futures
+import contextlib
+import http.client
+import json
+import os
+import platform
+import re
+import select
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import webbrowser
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Callable
+
+import agents
+import mcp_client
+import sandbox
+import scheduler
+import tools
+from agents import Agent, Hub
+from library import Library, parse as parse_skill
+from mind import Mind, MindError
+
+ROOT = Path(__file__).resolve().parent
+FROZEN = bool(getattr(sys, "frozen", False))  # True inside the packaged .exe
+if FROZEN:
+    # The .exe unpacks itself to a temporary folder, so anything worth keeping lives elsewhere
+    RESOURCES = Path(getattr(sys, "_MEIPASS", ROOT))
+    DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Peep Bot"
+else:
+    RESOURCES = ROOT
+    DATA_DIR = ROOT / "data"
+INDEX_FILE = RESOURCES / "index.html"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+TASKS_DIR = DATA_DIR / "tasks"
+FILES_DIR = DATA_DIR / "files"
+MINDS_DIR = DATA_DIR / "minds"  # each bot's skills and memory
+CATALOG_FILE = RESOURCES / "catalog.json"  # the ready-made list of providers
+SKILLS_DIR = DATA_DIR / "skills"  # skills the user adds for every bot
+MAX_BODY_BYTES = 40 * 1024 * 1024
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_HISTORY_IMAGES = 10  # most recent pictures resent with a conversation
+if FROZEN:
+    DEFAULT_WORKSPACE = Path.home() / "Downloads" if (Path.home() / "Downloads").is_dir() else Path.home()
+else:
+    DEFAULT_WORKSPACE = ROOT.parent
+
+HOST = "127.0.0.1"
+PORT = 8765
+APP_URL = f"http://{HOST}:{PORT}/"
+REQUEST_TIMEOUT = 180
+USER_AGENT = "PeepBot/1.0"
+MAX_STEPS = 25
+APPROVAL_TIMEOUT = 600
+UI_OUTPUT_PREVIEW = 20_000
+UI_STREAM_LIMIT = 60_000  # most live command output shown for one step
+RETRY_DELAYS = (3.0, 9.0)  # waits before asking a busy provider again
+MAX_PLAN_TASKS = 12
+KEY_CHECK_TIMEOUT = 20
+# how long a reasoning model thinks before answering; "normal" leaves it to the model
+THINKING = {"fast": "low", "normal": None, "deep": "high"}
+MCP_WAIT = 12.0  # how long a message waits for a connection that is still starting
+HEARTBEAT_INTERVAL = 5.0
+SUBTASK_RESULT_LIMIT = 12_000
+DISCUSSION_MSG_LIMIT = 4000
+
+tools.PROTECTED_DIRS.add(DATA_DIR.resolve())
+
+# "api" decides how we talk to the provider: OpenAI-compatible or Anthropic.
+PROVIDER_TYPES: dict[str, dict] = {
+    "openai": {"label": "OpenAI", "api": "openai", "base_url": "https://api.openai.com/v1", "needs_key": True},
+    "anthropic": {"label": "Anthropic", "api": "anthropic", "base_url": "https://api.anthropic.com/v1", "needs_key": True},
+    "gemini": {"label": "Google Gemini", "api": "openai", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "needs_key": True},
+    "openrouter": {"label": "OpenRouter", "api": "openai", "base_url": "https://openrouter.ai/api/v1", "needs_key": True},
+    "groq": {"label": "Groq", "api": "openai", "base_url": "https://api.groq.com/openai/v1", "needs_key": True},
+    "ollama": {"label": "Ollama (local)", "api": "openai", "base_url": "http://localhost:11434/v1", "needs_key": False},
+    "custom": {"label": "Custom (OpenAI-compatible)", "api": "openai", "base_url": "", "needs_key": False},
+}
+
+# A bot is one of the user's agents: a name, a look, and which model it runs on
+BOT_SHAPES = ("circle", "oval", "square", "pill", "triangle", "hexagon", "cloud", "drop")
+BOT_COLORS = (
+    "#3b82f6", "#f07030", "#ec4899", "#58c47a", "#8b5cf6",
+    "#52b8a8", "#f2a03d", "#ee4444", "#8b6440", "#737373",
+)
+EYE_STYLES = ("classic", "round", "tall", "tiny", "wide")
+ACCESSORIES = ("none", "party", "crown", "cap", "headphones", "glasses", "bow", "sprout", "halo",
+               "tophat", "beanie", "wizard", "flower")
+# a ready-made manner of speaking the user can pick for a bot
+PERSONALITIES = {
+    "cheerful": "Be upbeat and encouraging. A light touch of humour is welcome.",
+    "direct": "Be brief and direct. No pleasantries and no padding.",
+    "teacher": "Explain like a patient teacher: plain words, one step at a time, and point out the key idea.",
+    "pirate": "Talk like a friendly pirate, while keeping facts, code, commands and file names exact.",
+    "poet": "Let your wording be a little poetic, while keeping facts, code, commands and file names exact.",
+}
+MAX_BOTS = 50
+HEX_COLOR = re.compile(r"#[0-9a-f]{6}")
+APPROVAL_MODES = ("all", "changes", "auto")
+# how a team works: the lead chooses, everyone answers first, or they discuss first
+TEAM_STYLES = ("auto", "all", "discuss", "council")
+COUNCIL_PACES = ("relaxed", "normal", "fast")
+COUNCIL_VOTE_WAIT = 180  # seconds the council waits for the user's own vote
+BACKUP_WAITS = (15, 30, 60)  # how long an answer may take to start before the backup is asked
+BACKUP_TIME_SCALE = 1.0  # tests shorten the wait with this
+
+
+class ProviderError(Exception):
+    """Raised when a provider call fails; the message is shown to the user."""
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class Cancelled(Exception):
+    """The run was cancelled (user pressed stop, called /api/cancel, or disconnected)."""
+
+
+# --------------------------------------------------------------------------- #
+# Active run registry & cancellable event
+# --------------------------------------------------------------------------- #
+class CancelEvent(threading.Event):
+    """threading.Event that also runs registered abort hooks immediately on set()."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._hook_lock = threading.Lock()
+        self._closers: list[Callable[[], None]] = []
+
+    def add_closer(self, fn: Callable[[], None]) -> Callable[[], None]:
+        with self._hook_lock:
+            already = self.is_set()
+            if not already:
+                self._closers.append(fn)
+        if already:
+            try:
+                fn()
+            except Exception:
+                pass
+
+        def remove() -> None:
+            with self._hook_lock:
+                try:
+                    self._closers.remove(fn)
+                except ValueError:
+                    pass
+
+        return remove
+
+    def set(self) -> None:
+        super().set()
+        with self._hook_lock:
+            closers = list(self._closers)
+            self._closers.clear()
+        for fn in closers:
+            try:
+                fn()
+            except Exception:
+                pass
+
+
+_active_runs: dict[str, threading.Event] = {}
+_active_runs_lock = threading.Lock()
+
+
+def register_run(run_id: str | None = None) -> tuple[str, CancelEvent]:
+    rid = (str(run_id or "").strip()[:80]) or uuid.uuid4().hex[:16]
+    ev = CancelEvent()
+    prev: threading.Event | None = None
+    with _active_runs_lock:
+        prev = _active_runs.get(rid)
+        _active_runs[rid] = ev
+    if prev is not None and prev is not ev:
+        prev.set()
+    return rid, ev
+
+
+def unregister_run(run_id: str, ev: threading.Event) -> None:
+    with _active_runs_lock:
+        if _active_runs.get(run_id) is ev:
+            _active_runs.pop(run_id, None)
+
+
+def cancel_run(run_id: str) -> bool:
+    rid = str(run_id or "").strip()
+    if not rid:
+        return False
+    with _active_runs_lock:
+        ev = _active_runs.get(rid)
+    if ev is None:
+        return False
+    ev.set()
+    return True
+
+
+# --------------------------------------------------------------------------- #
+# Settings storage
+# --------------------------------------------------------------------------- #
+_settings_lock = threading.Lock()
+
+
+def _default_settings() -> dict:
+    return {
+        "providers": [],
+        "agents": {},  # bots, keyed by a number that is never reused
+        "next_agent_id": 1,
+        "workspace": str(DEFAULT_WORKSPACE),
+        "recent_workspaces": [],
+        "approval_mode": "changes",  # "all" | "changes" | "auto"
+        "disabled_tools": [],
+        "e2b_api_key": "",
+        "search_api_key": "",
+        "mcp_servers": [],  # outside tool servers
+        "skills_off": [],  # shared skills switched off
+        "schedules": [],
+        "council": normalize_council({}),
+        "backup": normalize_backup({}),  # the model to turn to when another is slow
+        "council_score": {},  # per bot: wins, best jokes, times overruled, recent form, rivals
+        "council_memory": [],  # the elder's last rulings
+        "team": normalize_team({}, {}),
+    }
+
+
+def normalize_backup(saved, providers=None) -> dict:
+    """The backup model. Given the providers, a choice whose provider is gone is cleared."""
+    saved = saved if isinstance(saved, dict) else {}
+    pid = str(saved.get("provider_id") or "")
+    model = str(saved.get("model") or "").strip()[:200]
+    if providers is not None and not any(p["id"] == pid for p in providers):
+        pid = model = ""
+    return {
+        "on": saved.get("on") is True and bool(pid),
+        "provider_id": pid,
+        "model": model,
+        "wait": saved.get("wait") if saved.get("wait") in BACKUP_WAITS else 30,
+    }
+
+
+def normalize_council(saved) -> dict:
+    saved = saved if isinstance(saved, dict) else {}
+    return {
+        "pace": saved.get("pace") if saved.get("pace") in COUNCIL_PACES else "normal",
+        "your_vote": saved.get("your_vote") is not False,
+        "coups": saved.get("coups") is not False,  # may the bots vote in a new lead
+        "carry_out": saved.get("carry_out") is True,  # off unless the user turns it on: the winning idea is carried out by its bot
+    }
+
+
+def normalize_team(saved, bots: dict) -> dict:
+    """The user's team options, limited to bots that still exist."""
+    saved = saved if isinstance(saved, dict) else {}
+    members: list[str] = []
+    for item in saved.get("members") if isinstance(saved.get("members"), list) else []:
+        if str(item) in bots and str(item) not in members:
+            members.append(str(item))
+    lead = str(saved.get("lead") or "")
+    roles = saved.get("roles") if isinstance(saved.get("roles"), dict) else {}
+    return {
+        "name": " ".join(str(saved.get("name") or "").split())[:24],
+        "style": saved.get("style") if saved.get("style") in TEAM_STYLES else "auto",
+        "instructions": str(saved.get("instructions") or "").strip()[:4000],
+        "roles": {
+            str(aid): " ".join(str(role).split())[:80]
+            for aid, role in roles.items()
+            if str(aid) in bots and str(role or "").strip()
+        },
+        "members": members,
+        "lead": lead if lead in members else "",
+    }
+
+
+def normalize_bot(aid: str, saved: dict) -> dict:
+    """Fill in anything missing, including for the agents of earlier versions."""
+    color = str(saved.get("color") or "").lower()
+    shape = saved.get("shape")
+    return {
+        "name": " ".join(str(saved.get("name") or "").split())[:24] or f"Bot {aid}",
+        "color": color if HEX_COLOR.fullmatch(color) else BOT_COLORS[(int(aid) - 1) % len(BOT_COLORS)],
+        "shape": shape if shape in BOT_SHAPES else "circle",
+        "eyes": saved.get("eyes") if saved.get("eyes") in EYE_STYLES else "classic",
+        "hat": saved.get("hat") if saved.get("hat") in ACCESSORIES else "none",
+        "personality": saved.get("personality") if str(saved.get("personality")) in PERSONALITIES else "",
+        "provider_id": saved.get("provider_id"),
+        "model": str(saved.get("model") or "").strip(),
+        "instructions": str(saved.get("instructions") or "")[:4000],
+        "job": " ".join(str(saved.get("job") or "").split())[:80],
+        "off_tools": sorted({
+            str(n) for n in (saved.get("off_tools") if isinstance(saved.get("off_tools"), list) else [])
+            if str(n) in tools.TOOLS_BY_NAME or re.fullmatch(r"mcp:[0-9a-f]{8}", str(n))
+        }),
+    }
+
+
+def bot_instructions(cfg: dict) -> str:
+    """What a bot is told about itself: its chosen manner, then the user's own instructions."""
+    manner = PERSONALITIES.get(str(cfg.get("personality") or ""), "")
+    own = str(cfg.get("instructions") or "").strip()
+    return "\n\n".join(p for p in (manner, own) if p)
+
+
+def load_settings() -> dict:
+    base = _default_settings()
+    if not SETTINGS_FILE.exists():
+        return base
+    try:
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return base
+    base["providers"] = data.get("providers", [])
+    for aid, saved in (data.get("agents") or {}).items():
+        if aid.isdigit() and isinstance(saved, dict):
+            base["agents"][aid] = normalize_bot(aid, saved)
+    base["next_agent_id"] = max([int(data.get("next_agent_id") or 1)] + [int(a) + 1 for a in base["agents"]])
+    for key in (
+        "workspace", "recent_workspaces", "approval_mode", "disabled_tools", "e2b_api_key", "search_api_key",
+        "mcp_servers", "skills_off", "schedules", "council", "council_score", "council_memory", "backup",
+    ):
+        if key in data:
+            base[key] = data[key]
+    base["team"] = normalize_team(data.get("team"), base["agents"])
+    # Older settings files used a single auto-approve switch
+    if "approval_mode" not in data and data.get("auto_approve"):
+        base["approval_mode"] = "auto"
+    if base["approval_mode"] not in APPROVAL_MODES:
+        base["approval_mode"] = "changes"
+    return base
+
+
+def remember_workspace(settings: dict, path: str) -> None:
+    recent = [w for w in settings.get("recent_workspaces", []) if w.lower() != path.lower()]
+    settings["recent_workspaces"] = [path] + recent[:7]
+
+
+def save_settings(settings: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(SETTINGS_FILE)
+
+
+def key_hint(key: str) -> str:
+    if not key:
+        return ""
+    return f"{key[:3]}…{key[-4:]}" if len(key) > 10 else "••••"
+
+
+def public_settings(settings: dict) -> dict:
+    """Settings safe to send to the page (API keys are never returned)."""
+    disabled = set(settings["disabled_tools"])
+    return {
+        "providers": [
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "type": p["type"],
+                "type_label": PROVIDER_TYPES.get(p["type"], {}).get("label", p["type"]),
+                "base_url": p["base_url"],
+                "model": p.get("model", ""),
+                "key_hint": key_hint(p.get("api_key", "")),
+                "catalog": p.get("catalog", ""),
+                "thinking": p.get("thinking") if p.get("thinking") in THINKING else "fast",
+                "api": PROVIDER_TYPES.get(p["type"], PROVIDER_TYPES["custom"])["api"],
+            }
+            for p in settings["providers"]
+        ],
+        "agents": settings["agents"],
+        "minds": {
+            aid: {kind: len(items) for kind, items in Mind(MINDS_DIR, aid).load().items()}
+            for aid in settings["agents"]
+        },
+        "team": normalize_team(settings["team"], settings["agents"]),
+        "mcp": public_connections(settings),
+        "skills": [
+            {k: s[k] for k in ("id", "name", "description", "built_in", "enabled")}
+            for s in shared_library(settings).all()
+        ],
+        "skills_folder": str(SKILLS_DIR),
+        "schedules": public_schedules(settings),
+        "provider_types": [
+            {"id": tid, "label": t["label"], "base_url": t["base_url"], "needs_key": t["needs_key"]}
+            for tid, t in PROVIDER_TYPES.items()
+        ],
+        "workspace": settings["workspace"],
+        "council": normalize_council(settings["council"]),
+        "backup": normalize_backup(settings.get("backup"), settings["providers"]),
+        "council_score": settings["council_score"],
+        "council_memory": settings.get("council_memory") or [],
+        "recent_workspaces": [w for w in settings["recent_workspaces"] if Path(w).is_dir()],
+        "approval_mode": settings["approval_mode"],
+        "search": {"configured": bool(settings["search_api_key"]), "key_hint": key_hint(settings["search_api_key"])},
+        "sandbox": {
+            "configured": bool(settings["e2b_api_key"]),
+            "key_hint": key_hint(settings["e2b_api_key"]),
+            "installed": sandbox.installed(),
+            "exe": FROZEN,
+            "package": sandbox.PACKAGE,
+        },
+        "tools": [
+            {
+                "name": t["name"],
+                "title": t["title"],
+                "description": t["description"],
+                "risky": t["risky"],
+                "group": t.get("group", "project"),
+                "enabled": t["name"] not in disabled,
+            }
+            for t in tools.TOOLS
+        ],
+    }
+
+
+MCP = mcp_client.Manager()
+atexit.register(MCP.close)
+
+
+def shared_library(settings: dict) -> Library:
+    return Library(SKILLS_DIR, settings.get("skills_off"))
+
+
+def public_connections(settings: dict) -> list[dict]:
+    return [{**mcp_client.public(s), **MCP.state(s["id"])} for s in settings["mcp_servers"]]
+
+
+def public_schedules(settings: dict) -> list[dict]:
+    return [{**entry, "running": entry["id"] in SCHEDULER.running} for entry in settings["schedules"]]
+
+
+def with_skill(settings: dict, aid: str, text: str) -> str:
+    """A message that starts with /skill-name brings that skill's steps along."""
+    found = re.match(r"\s*/([\w-]+)(?=\s|$)", text)
+    if not found:
+        return text
+    skill = Mind(MINDS_DIR, aid).find_skill(found.group(1))
+    if skill is None:
+        shared = shared_library(settings).find(found.group(1))
+        skill = shared if shared and shared["enabled"] else None
+    if skill is None:
+        return text
+    return (f"{text}\n\n<skill name=\"{skill['name']}\">\nThe user asked you to follow this skill:\n"
+            f"{skill['instructions']}\n</skill>")
+
+
+def enabled_tool_specs(settings: dict, body: dict, missing: list | None = None) -> list[dict]:
+    """The tools one request may use."""
+    if body.get("tools") is False:
+        return []
+    options = body.get("options") if isinstance(body.get("options"), dict) else {}
+    disabled = set(settings["disabled_tools"])
+    if options.get("web-search") is False:
+        disabled.update({"webfetch", "websearch"})
+    if not (settings["e2b_api_key"] and sandbox.installed()):
+        disabled.add("sandbox")  # don't offer a tool that cannot work yet
+    chosen = [t for t in tools.TOOLS if t["name"] not in disabled]
+    if any(s.get("enabled", True) for s in settings["mcp_servers"]):
+        outside, absent = MCP.specs(settings["mcp_servers"], settings["workspace"], wait=MCP_WAIT)
+        chosen += outside
+        if missing is not None:
+            missing.extend(absent)
+    else:
+        MCP.sync([])
+    return chosen
+
+
+_catalog: list | None = None
+
+
+def load_catalog() -> list[dict]:
+    """The ready-made providers that ship with the app. A missing file just means an empty list."""
+    global _catalog
+    if _catalog is None:
+        try:
+            _catalog = json.loads(CATALOG_FILE.read_text(encoding="utf-8"))["providers"]
+        except (OSError, ValueError, KeyError):
+            _catalog = []
+    return _catalog
+
+
+def run_agent_tool(name: str, args: dict, workspace, cancelled, on_output=None) -> tuple[bool, str, list[str]]:
+    """Run one tool. Returns (ok, output, ids of any pictures it made)."""
+    if name == "websearch":
+        with _settings_lock:
+            key = load_settings()["search_api_key"]
+        try:
+            return True, tools._websearch(workspace, args, key), []
+        except tools.ToolError as e:
+            return False, str(e), []
+    if name != "sandbox":
+        if name == "shell":
+            ok, output = tools.run_tool(name, args, workspace, on_output, cancelled)
+        else:
+            ok, output = tools.run_tool(name, args, workspace)
+        return ok, output, []
+    with _settings_lock:
+        api_key = load_settings()["e2b_api_key"]
+    ok, output, pictures = sandbox.run(api_key, args, cancelled)
+    images: list[str] = []
+    for picture in pictures:
+        try:
+            images.append(save_image(picture))
+        except (ValueError, OSError):
+            output += "\n(One image couldn't be saved.)"
+    return ok, output, images
+
+
+def tool_result_event(
+    kind: str, call_id: str, ok: bool, output: str, images: list[str], seconds: float | None = None
+) -> dict:
+    event = {
+        "type": kind,
+        "id": call_id,
+        "status": "done" if ok else "error",
+        "output": output[:UI_OUTPUT_PREVIEW] + ("…" if len(output) > UI_OUTPUT_PREVIEW else ""),
+    }
+    if images:
+        event["images"] = images
+    if seconds is not None:
+        event["seconds"] = round(seconds, 1)
+    return event
+
+
+class _LiveOutput:
+    """Passes a command's output to the page in small batches while it runs."""
+
+    def __init__(self, emit, call_id: str):
+        self.emit, self.call_id = emit, call_id
+        self.waiting, self.sent, self.last = "", 0, 0.0
+
+    def __call__(self, text: str) -> None:
+        self.waiting += text
+        if self.waiting and (len(self.waiting) > 2000 or time.monotonic() - self.last >= 0.2):
+            self.flush()
+
+    def flush(self) -> None:
+        chunk, self.waiting = self.waiting[: max(UI_STREAM_LIMIT - self.sent, 0)], ""
+        self.last = time.monotonic()
+        if chunk:
+            self.sent += len(chunk)
+            self.emit({"type": "tool_output", "id": self.call_id, "chunk": chunk})
+
+
+def call_with_retry(call, cancelled: threading.Event, on_wait=None):
+    """Ask a provider, waiting and asking again if it says it is busy.
+
+    `call` is given a list it must add to as soon as any text reaches the page:
+    once that has happened, asking again would repeat it.
+    """
+    for delay in (*RETRY_DELAYS, None):
+        sent: list = []
+        try:
+            return call(sent)
+        except ProviderError as e:
+            if delay is None or sent or e.status_code not in (429, 503, 529):
+                raise
+            asked = re.search(r"(?:retry|try again) (?:in|after) (\d+(?:\.\d+)?)\s*s", str(e), re.I)
+            if asked:
+                if float(asked.group(1)) > 45:
+                    raise  # too long to keep the user waiting
+                delay = float(asked.group(1)) + 0.5
+            if on_wait:
+                on_wait(f"The provider is busy. Trying again in {delay:.0f}s.")
+            if cancelled.wait(delay):
+                raise Cancelled() from None
+
+
+# --------------------------------------------------------------------------- #
+# Chat history (one JSON file per task) and attached images
+# --------------------------------------------------------------------------- #
+_history_lock = threading.Lock()
+TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+IMAGE_ID = re.compile(r"[0-9a-f]{32}\.(png|jpg|gif|webp)")
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+
+
+def load_tasks() -> list[dict]:
+    found: list[dict] = []
+    with _history_lock:
+        for path in TASKS_DIR.glob("*.json"):
+            try:
+                task = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue  # leave a damaged file alone rather than losing it
+            if isinstance(task, dict) and task.get("id") == path.stem and isinstance(task.get("messages"), list):
+                found.append(task)
+    return sorted(found, key=lambda t: t.get("updatedAt") or 0, reverse=True)
+
+
+def save_task(task: dict) -> None:
+    path = TASKS_DIR / f"{task['id']}.json"
+    with _history_lock:
+        TASKS_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+
+def delete_task(task_id: str) -> None:
+    with _history_lock:
+        (TASKS_DIR / f"{task_id}.json").unlink(missing_ok=True)
+
+
+def _image_kind(raw: bytes) -> str | None:
+    """File extension judged from the bytes themselves, not from what the page claims."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if raw.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def save_image(data_url: str) -> str:
+    try:
+        raw = base64.b64decode(data_url.split(",", 1)[1], validate=True)
+    except (IndexError, binascii.Error):
+        raise ValueError("That image couldn't be read.") from None
+    kind = _image_kind(raw)
+    if kind is None:
+        raise ValueError("Only PNG, JPEG, GIF and WebP images are supported.")
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise ValueError("That image is too large.")
+    image_id = f"{uuid.uuid4().hex}.{kind}"
+    FILES_DIR.mkdir(parents=True, exist_ok=True)
+    (FILES_DIR / image_id).write_bytes(raw)
+    return image_id
+
+
+def read_image(image_id) -> tuple[str, bytes] | None:
+    match = IMAGE_ID.fullmatch(str(image_id))
+    if not match:
+        return None
+    try:
+        return IMAGE_TYPES[match.group(1)], (FILES_DIR / match.group(0)).read_bytes()
+    except OSError:
+        return None
+
+
+def clean_messages(raw) -> list[dict]:
+    """The page's messages, reduced to role, text and any attached images (newest first in line)."""
+    items = [
+        m for m in (raw if isinstance(raw, list) else [])
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and str(m.get("content", "")).strip()
+    ]
+    out: list[dict] = []
+    budget = MAX_HISTORY_IMAGES
+    for m in reversed(items):
+        message = {"role": m["role"], "content": str(m["content"])}
+        if m["role"] == "user" and isinstance(m.get("images"), list) and budget > 0:
+            images = [
+                {"media_type": found[0], "data": base64.b64encode(found[1]).decode("ascii")}
+                for found in map(read_image, m["images"][:budget])
+                if found
+            ]
+            if images:
+                message["images"] = images
+                budget -= len(images)
+        out.append(message)
+    return out[::-1]
+
+
+# --------------------------------------------------------------------------- #
+# Approvals (the page answers through POST /api/approve)
+# --------------------------------------------------------------------------- #
+_approvals: dict[str, dict] = {}
+_approvals_lock = threading.Lock()
+
+
+def wait_for_approval(approval_id: str, cancelled: threading.Event) -> bool:
+    if cancelled.is_set():
+        raise Cancelled()
+    entry = {"event": threading.Event(), "allow": False}
+    with _approvals_lock:
+        _approvals[approval_id] = entry
+    remove_closer = cancelled.add_closer(entry["event"].set) if isinstance(cancelled, CancelEvent) else None
+    try:
+        deadline = time.monotonic() + APPROVAL_TIMEOUT
+        while True:
+            if cancelled.is_set():
+                raise Cancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            if entry["event"].wait(min(0.2, remaining)):
+                if cancelled.is_set():
+                    raise Cancelled()
+                return entry["allow"]
+    finally:
+        if remove_closer is not None:
+            remove_closer()
+        with _approvals_lock:
+            _approvals.pop(approval_id, None)
+
+
+def resolve_approval(approval_id: str, allow: bool) -> bool:
+    with _approvals_lock:
+        entry = _approvals.get(approval_id)
+    if not entry:
+        return False
+    entry["allow"] = allow
+    entry["event"].set()
+    return True
+
+
+# --------------------------------------------------------------------------- #
+# Provider calls (cancellable HTTP + real SSE streaming with JSON fallback)
+# --------------------------------------------------------------------------- #
+def _abort_socket(sock) -> None:
+    if sock is None:
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        # Close the OS handle directly so Windows recv() unblocks immediately even
+        # while HTTPResponse.fp holds _io_refs > 0, without touching SSLSocket._sslobj.
+        socket.socket._real_close(sock)
+    except Exception:
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
+def _redact_secret(text: str, secret: str) -> str:
+    if secret and len(secret) >= 6 and secret in text:
+        return text.replace(secret, "••••")
+    return text
+
+
+def _extract_http_error(e: urllib.error.HTTPError, secret: str = "") -> ProviderError:
+    try:
+        raw = e.read().decode("utf-8", errors="replace")
+    except Exception:
+        raw = ""
+    finally:
+        try:
+            e.close()
+        except Exception:
+            pass
+    try:
+        err = json.loads(raw)
+        if isinstance(err, dict):
+            msg = err.get("error", {}).get("message") if isinstance(err.get("error"), dict) else err.get("error")
+            msg = msg or err.get("message") or raw
+        else:
+            msg = raw
+    except json.JSONDecodeError:
+        msg = raw or e.reason
+    msg_str = _redact_secret(str(msg)[:300], secret)
+    if e.code == 401:
+        msg_str = f"The provider refused your API key. Check it in Settings → Providers. ({msg_str})"
+    return ProviderError(f"{e.code}: {msg_str}", status_code=e.code)
+
+
+@contextlib.contextmanager
+def _open_url(
+    req: urllib.request.Request,
+    timeout: float = REQUEST_TIMEOUT,
+    cancelled: threading.Event | None = None,
+    secret: str = "",
+):
+    if cancelled is not None and cancelled.is_set():
+        raise Cancelled()
+
+    socks: list = []
+    socks_lock = threading.Lock()
+
+    def close_all() -> None:
+        with socks_lock:
+            to_close = list(socks)
+        for s in to_close:
+            _abort_socket(s)
+
+    remove_closer = cancelled.add_closer(close_all) if isinstance(cancelled, CancelEvent) else None
+
+    class _TrackHTTPConn(http.client.HTTPConnection):
+        def connect(self):
+            if cancelled is not None and cancelled.is_set():
+                raise Cancelled()
+            super().connect()
+            s = self.sock
+            if s is not None:
+                with socks_lock:
+                    socks.append(s)
+                if cancelled is not None and cancelled.is_set():
+                    _abort_socket(s)
+                    raise Cancelled()
+
+    class _TrackHTTPSConn(http.client.HTTPSConnection):
+        def connect(self):
+            if cancelled is not None and cancelled.is_set():
+                raise Cancelled()
+            super().connect()
+            s = self.sock
+            if s is not None:
+                with socks_lock:
+                    socks.append(s)
+                if cancelled is not None and cancelled.is_set():
+                    _abort_socket(s)
+                    raise Cancelled()
+
+    class _CancelHTTPHandler(urllib.request.HTTPHandler):
+        def http_open(self, r):
+            return self.do_open(_TrackHTTPConn, r)
+
+    class _CancelHTTPSHandler(urllib.request.HTTPSHandler):
+        def https_open(self, r):
+            return self.do_open(_TrackHTTPSConn, r, context=self._context)
+
+    opener = urllib.request.build_opener(_CancelHTTPHandler(), _CancelHTTPSHandler())
+    resp = None
+    try:
+        resp = opener.open(req, timeout=timeout)
+        if cancelled is not None and cancelled.is_set():
+            raise Cancelled()
+        yield resp
+    except Cancelled:
+        raise
+    except urllib.error.HTTPError as e:
+        if cancelled is not None and cancelled.is_set():
+            try:
+                e.close()
+            except Exception:
+                pass
+            raise Cancelled() from None
+        raise _extract_http_error(e, secret=secret) from None
+    except urllib.error.URLError as e:
+        if cancelled is not None and cancelled.is_set():
+            raise Cancelled() from None
+        raise ProviderError(f"Could not reach provider ({_redact_secret(str(e.reason), secret)}).") from None
+    except TimeoutError:
+        if cancelled is not None and cancelled.is_set():
+            raise Cancelled() from None
+        raise ProviderError("The provider took too long to respond.") from None
+    except (OSError, http.client.HTTPException, ValueError) as e:
+        if cancelled is not None and cancelled.is_set():
+            raise Cancelled() from None
+        raise ProviderError(f"Connection interrupted ({_redact_secret(str(e), secret)}).") from None
+    finally:
+        if remove_closer is not None:
+            remove_closer()
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
+
+def _build_request(method: str, url: str, headers: dict, body: dict | None = None, accept: str = "") -> urllib.request.Request:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Content-Type", "application/json")
+    # Say who is calling. Some providers (Groq, behind Cloudflare) refuse Python's
+    # default "Python-urllib" name with "403: error code: 1010" before looking at the key.
+    req.add_header("User-Agent", USER_AGENT)
+    if accept:
+        req.add_header("Accept", accept)
+    for k, v in headers.items():
+        req.add_header(k, v)
+    return req
+
+
+def _http_json(
+    method: str,
+    url: str,
+    headers: dict,
+    body: dict | None = None,
+    cancelled: threading.Event | None = None,
+    secret: str = "",
+    timeout: float | None = None,
+) -> dict:
+    req = _build_request(method, url, headers, body)
+    with _open_url(req, timeout=timeout or REQUEST_TIMEOUT, cancelled=cancelled, secret=secret) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+        if cancelled is not None and cancelled.is_set():
+            raise Cancelled()
+        return json.loads(raw or "{}")
+
+
+def _api_kind(provider: dict) -> str:
+    return PROVIDER_TYPES.get(provider["type"], PROVIDER_TYPES["custom"])["api"]
+
+
+def clean_key(raw) -> str:
+    """The key itself, from whatever was pasted: a bare key, "Bearer key", or a whole line of example code."""
+    key = str(raw or "").strip().rstrip(",;").strip().strip("\"'`").strip()
+    key = re.sub(r"^(?:\$env:)?[\"']?(authorization|x-api-key|(?:\w*_)?api[_-]?key)[\"']?\s*[:=]\s*", "", key, flags=re.I)
+    key = key.strip().rstrip(",;").strip().strip("\"'`").strip()
+    return re.sub(r"^bearer\s+", "", key, flags=re.I).strip().strip("\"'`").strip()
+
+
+def key_problem(key: str) -> str:
+    """Why this can't be a key, or "" if it might be."""
+    if not key:
+        return ""
+    if key.startswith(("$", "<", "{", "%")) or re.search(r"your[-_ ]?(api[-_ ]?)?key", key, re.I):
+        return "That is a placeholder from an example, not a key. Paste your own key."
+    if re.search(r"\s", key) or not key.isascii():
+        return "That key has spaces or unusual characters in it. Paste only the key."
+    return ""
+
+
+def check_key(provider: dict) -> str:
+    """Ask the provider for one word, to catch a refused key now rather than in the first chat.
+
+    A list of models proves nothing: some providers, NVIDIA among them, show it to anyone.
+    Only a clear refusal counts; being busy, slow or out of quota doesn't.
+    """
+    model, anthropic = provider["model"], _api_kind(provider) == "anthropic"
+    body = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "Hi"}]}
+    url = provider["base_url"].rstrip("/") + ("/messages" if anthropic else "/chat/completions")
+    try:
+        _http_json("POST", url, _headers(provider), body, secret=provider["api_key"], timeout=KEY_CHECK_TIMEOUT)
+    except ProviderError as e:
+        if e.status_code in (401, 403):
+            return f"The provider refused this key. Check that it is current and meant for this provider. ({e})"
+    except Exception:  # noqa: BLE001 - anything else is not a verdict on the key
+        pass
+    return ""
+
+
+def _headers(provider: dict) -> dict:
+    key = clean_key(provider.get("api_key", ""))  # also mends keys saved with extra text
+    if _api_kind(provider) == "anthropic":
+        return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def list_models(provider: dict) -> list[str]:
+    base = provider["base_url"].rstrip("/")
+    if not base:
+        raise ProviderError("Base URL is required.")
+    data = _http_json("GET", f"{base}/models", _headers(provider), secret=provider.get("api_key", ""))
+    items = data.get("data") or data.get("models") or []
+    ids = [m.get("id") or m.get("name") for m in items if isinstance(m, dict)]
+    return sorted({i.removeprefix("models/") for i in ids if i})
+
+
+def _looks_like_no_tool_support(err: ProviderError) -> bool:
+    msg = str(err).lower()
+    return ("tool" in msg or "function" in msg) and any(
+        w in msg for w in ("support", "not allowed", "unsupported", "invalid", "unrecognized")
+    )
+
+
+def _looks_like_stream_unsupported(err: ProviderError) -> bool:
+    msg = str(err).lower()
+    is_client_err = err.status_code in (400, 422) or msg.startswith(("400:", "422:"))
+    return is_client_err and "stream" in msg
+
+
+# Messages carry attached pictures in an "images" key until the moment they are
+# sent, so the rest of the app can keep treating "content" as plain text.
+def _with_images(messages: list[dict], api: str) -> list[dict]:
+    out: list[dict] = []
+    for m in messages:
+        if "images" not in m:
+            out.append(m)
+            continue
+        clean = {k: v for k, v in m.items() if k != "images"}
+        images = m["images"]
+        if images and api == "anthropic":
+            clean["content"] = [
+                {"type": "image", "source": {"type": "base64", "media_type": i["media_type"], "data": i["data"]}}
+                for i in images
+            ] + [{"type": "text", "text": clean["content"]}]
+        elif images:
+            clean["content"] = [{"type": "text", "text": clean["content"]}] + [
+                {"type": "image_url", "image_url": {"url": f"data:{i['media_type']};base64,{i['data']}"}}
+                for i in images
+            ]
+        out.append(clean)
+    return out
+
+
+def _has_images(body: dict) -> bool:
+    return any(m.get("images") for m in body.get("messages") or [])
+
+
+def _without_images(body: dict) -> dict:
+    """The same request for a model that can't look at pictures; it is told one was there."""
+    messages = []
+    for m in body.get("messages") or []:
+        if m.get("images"):
+            m = {k: v for k, v in m.items() if k != "images"}
+            m["content"] += "\n\n(An image was attached, but this model can't view images. Tell the user.)"
+        messages.append(m)
+    return {**body, "messages": messages}
+
+
+def _looks_like_image_rejected(err: ProviderError) -> bool:
+    msg = str(err).lower()
+    is_client_err = err.status_code in (400, 404, 415, 422) or msg.startswith(("400:", "404:", "415:", "422:"))
+    return is_client_err and any(w in msg for w in ("image", "vision", "multimodal", "content must be a string"))
+
+
+def _normalize_openai_tool_calls(tool_acc: dict[int, dict]) -> list[dict]:
+    calls: list[dict] = []
+    for idx in sorted(tool_acc.keys()):
+        entry = tool_acc[idx]
+        fn = entry.get("function") or {}
+        name = str(fn.get("name") or "")
+        raw_args = fn.get("arguments")
+        if not isinstance(raw_args, str):
+            raw_args = json.dumps(raw_args or {})
+        if not raw_args.strip():
+            raw_args = "{}"
+        if not name:
+            continue
+        calls.append({
+            "id": str(entry.get("id") or uuid.uuid4().hex[:12]),
+            "type": str(entry.get("type") or "function"),
+            "function": {"name": name, "arguments": raw_args},
+        })
+    return calls
+
+
+def _parse_openai_json(raw: str) -> tuple[str, list[dict]]:
+    try:
+        data = json.loads(raw or "{}")
+    except json.JSONDecodeError as e:
+        raise ProviderError(f"Invalid JSON response from provider ({e}).") from None
+    choices = data.get("choices") or []
+    if not choices:
+        raise ProviderError("The provider returned an empty response.")
+    msg = choices[0].get("message") or {}
+    content = msg.get("content") or ""
+    if isinstance(content, list):
+        content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+    calls: list[dict] = []
+    for tc in msg.get("tool_calls") or []:
+        fn = tc.get("function") or {}
+        raw_args = fn.get("arguments")
+        if not isinstance(raw_args, str):
+            raw_args = json.dumps(raw_args or {})
+        if not raw_args.strip():
+            raw_args = "{}"
+        calls.append({
+            "id": str(tc.get("id") or uuid.uuid4().hex[:12]),
+            "type": str(tc.get("type") or "function"),
+            "function": {"name": str(fn.get("name") or ""), "arguments": raw_args},
+        })
+    return content, calls
+
+
+_no_effort: set[tuple[str, str]] = set()  # (address, model) pairs that refused the setting
+
+
+class _ThinkTags:
+    """Some models put their thinking at the start of the answer, between <think> tags."""
+
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self, on_text, on_thought):
+        self.on_text, self.on_thought = on_text, on_thought
+        self.state, self.held = "start", ""
+
+    def feed(self, piece: str) -> None:
+        self.held += piece
+        if self.state == "start":
+            begun = self.held.lstrip()
+            if begun.startswith(self.OPEN):
+                self.state, self.held = "thinking", begun[len(self.OPEN):]
+            elif self.OPEN.startswith(begun):
+                return  # could still turn out to be the tag
+            else:
+                self.state = "answer"
+        if self.state == "thinking":
+            end = self.held.find(self.CLOSE)
+            if end < 0:
+                keep = len(self.CLOSE) - 1  # the closing tag may arrive in two halves
+                if len(self.held) > keep:
+                    self.on_thought(self.held[:-keep])
+                    self.held = self.held[-keep:]
+                return
+            if end:
+                self.on_thought(self.held[:end])
+            self.state, self.held = "after", self.held[end + len(self.CLOSE):]
+        if self.state == "after":
+            self.held = self.held.lstrip()
+            if not self.held:
+                return
+            self.state = "answer"
+        if self.held:
+            self.on_text(self.held)
+            self.held = ""
+
+    def finish(self) -> None:
+        if self.held:
+            (self.on_thought if self.state == "thinking" else self.on_text)(self.held)
+            self.held = ""
+
+
+def log_timing(entry: dict) -> None:
+    """One line per model request: how long each stage took. No messages, no keys."""
+    try:
+        path = DATA_DIR / "timing.log"
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > 200_000:
+            path.write_bytes(path.read_bytes()[-100_000:])
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), **entry}) + "\n")
+    except OSError:
+        pass
+
+
+class Backup:
+    """The model to turn to when another is slow to start its answer. One for each run."""
+
+    def __init__(self, provider: dict, model: str, wait: float, notify):
+        self.provider, self.model, self.wait, self.notify = provider, model, wait, notify
+        self.slow: set[tuple[str, str]] = set()  # models given up on: later steps skip straight to the backup
+        self._lock = threading.Lock()
+
+    def covers(self, provider: dict, model: str) -> bool:
+        """Only another model that speaks the same way can stand in."""
+        same = (provider["base_url"].rstrip("/"), model) == (self.provider["base_url"].rstrip("/"), self.model)
+        return not same and _api_kind(provider) == _api_kind(self.provider)
+
+    def give_up_on(self, which: tuple[str, str]) -> None:
+        with self._lock:
+            if which in self.slow:
+                return
+            self.slow.add(which)
+        log_timing({"model": which[1], "switched_to": self.model, "no_answer_after": self.wait})
+        self.notify({"type": "backup", "slow": which[1], "model": self.model, "after": self.wait})
+
+
+def make_backup(settings: dict, notify) -> Backup | None:
+    chosen = normalize_backup(settings.get("backup"), settings["providers"])
+    if not (chosen["on"] and chosen["model"]):
+        return None
+    provider = next(p for p in settings["providers"] if p["id"] == chosen["provider_id"])
+    return Backup(provider, chosen["model"], chosen["wait"], notify)
+
+
+def _with_backup(ask, provider: dict, body: dict, cancelled: threading.Event, **options):
+    """Ask a model. If its answer has not started in time, drop it and ask the run's backup.
+
+    Thinking is not an answer: a model may think for minutes, which is the slowness to escape.
+    Once a word or a tool call has arrived the model is left to finish, so no answer is ever
+    said twice and no step is ever done twice.
+    """
+    backup: Backup | None = getattr(cancelled, "backup", None)
+    model = str(body.get("model"))
+    if backup is None or not backup.covers(provider, model):
+        return ask(provider, body, cancelled, **options)
+    which = (provider["base_url"].rstrip("/"), model)
+    if which not in backup.slow:
+        attempt = CancelEvent()  # stops this request only
+        unlink = cancelled.add_closer(attempt.set)  # Stop still reaches it
+        lock = threading.Lock()
+        state = {"alive": False, "gave_up": False}
+
+        def alive() -> None:
+            with lock:
+                if state["gave_up"]:
+                    raise Cancelled()  # too late: the backup has been called
+                state["alive"] = True
+
+        def too_slow() -> None:
+            with lock:
+                if state["alive"]:
+                    return
+                state["gave_up"] = True
+            attempt.set()
+
+        timer = threading.Timer(backup.wait * BACKUP_TIME_SCALE, too_slow)
+        timer.daemon = True
+        timer.start()
+        try:
+            result = ask(provider, body, attempt, on_alive=alive, **options)
+            if not state["gave_up"] and not cancelled.is_set():
+                return result
+        except (Cancelled, ProviderError):
+            if not (state["gave_up"] or cancelled.is_set()):
+                raise
+        finally:
+            timer.cancel()
+            unlink()
+        if cancelled.is_set():
+            raise Cancelled()
+        backup.give_up_on(which)
+    return ask(backup.provider, {**body, "model": backup.model}, cancelled, **options)
+
+
+def _call_openai(
+    provider: dict,
+    body: dict,
+    cancelled: threading.Event,
+    on_text_delta: Callable[[str], None] | None = None,
+    allow_stream: bool = True,
+    on_reasoning: Callable[[str], None] | None = None,
+) -> tuple[str, list[dict], bool]:
+    """Call an OpenAI-compatible model, with the run's backup if it is slow."""
+    return _with_backup(_call_openai_once, provider, body, cancelled, on_text_delta=on_text_delta,
+                        on_reasoning=on_reasoning, allow_stream=allow_stream)
+
+
+def _call_openai_once(
+    provider: dict,
+    body: dict,
+    cancelled: threading.Event,
+    on_text_delta: Callable[[str], None] | None = None,
+    allow_stream: bool = True,
+    on_reasoning: Callable[[str], None] | None = None,
+    on_alive: Callable[[], None] | None = None,
+) -> tuple[str, list[dict], bool]:
+    """Call OpenAI-compatible /chat/completions with SSE streaming & JSON fallback.
+
+    Returns (full_text, tool_calls, did_stream_text).
+    """
+    base = provider["base_url"].rstrip("/")
+    secret = provider.get("api_key", "")
+    req_body = dict(body)
+    req_body["messages"] = _with_images(body.get("messages") or [], "openai")
+    req_body["stream"] = bool(allow_stream)
+    which = (base, str(body.get("model")))
+    effort = THINKING.get(provider.get("thinking") or "fast", "low")
+    if effort and which not in _no_effort:
+        req_body["reasoning_effort"] = effort
+    req = _build_request(
+        "POST",
+        f"{base}/chat/completions",
+        _headers(provider),
+        req_body,
+        accept="text/event-stream, application/json" if allow_stream else "application/json",
+    )
+
+    began = time.monotonic()
+    timing = {
+        "model": which[1], "host": urllib.parse.urlsplit(base).netloc, "tools": len(body.get("tools") or []),
+        "sent_chars": len(json.dumps(req_body, default=str)), "effort": req_body.get("reasoning_effort"),
+    }
+
+    def mark(stage: str) -> None:
+        timing.setdefault(stage, round(time.monotonic() - began, 2))
+
+    if on_alive is not None and not allow_stream:
+        on_alive()  # a reply sent in one piece is silent until it is finished
+
+    try:
+        with _open_url(req, timeout=REQUEST_TIMEOUT, cancelled=cancelled, secret=secret) as resp:
+            mark("answered_after")
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if on_alive is not None and "text/event-stream" not in ctype:
+                on_alive()
+            if "text/event-stream" in ctype:
+                text_parts: list[str] = []
+                tool_acc: dict[int, dict] = {}
+                did_stream_text = False
+
+                def text_piece(piece: str) -> None:
+                    nonlocal did_stream_text
+                    if on_alive is not None:
+                        on_alive()  # before it reaches the page
+                    mark("first_words_after")
+                    text_parts.append(piece)
+                    if on_text_delta is not None:
+                        on_text_delta(piece)
+                        did_stream_text = True
+
+                def thought(piece: str) -> None:
+                    mark("first_thought_after")
+                    if on_reasoning is not None:
+                        on_reasoning(piece)
+
+                splitter = _ThinkTags(text_piece, thought)
+                while True:
+                    if cancelled.is_set():
+                        raise Cancelled()
+                    raw_line = resp.readline()
+                    if not raw_line:
+                        break
+                    if cancelled.is_set():
+                        raise Cancelled()
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line or line.startswith(":") or not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if not payload:
+                        continue
+                    if payload == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(payload)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(chunk, dict):
+                        continue
+                    if chunk.get("error") and not chunk.get("choices"):
+                        err = chunk["error"]
+                        msg = err.get("message") if isinstance(err, dict) else str(err)
+                        raise ProviderError(_redact_secret(str(msg)[:300], secret))
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    choice = choices[0] or {}
+                    delta = choice.get("delta") or {}
+
+                    musing = delta.get("reasoning_content") or delta.get("reasoning")
+                    if on_alive is not None and delta.get("tool_calls"):
+                        on_alive()
+                    if isinstance(musing, str) and musing:
+                        thought(musing)
+                    content = delta.get("content")
+                    if isinstance(content, list):
+                        content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+                    if content:
+                        splitter.feed(content)
+
+                    for tc in delta.get("tool_calls") or []:
+                        if not isinstance(tc, dict):
+                            continue
+                        idx = tc.get("index")
+                        if idx is None:
+                            if tc.get("id") or not tool_acc:
+                                idx = len(tool_acc)
+                            else:
+                                idx = max(tool_acc.keys())
+                        entry = tool_acc.get(idx)
+                        if entry is None:
+                            entry = {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
+                            tool_acc[idx] = entry
+                        if tc.get("id"):
+                            entry["id"] = str(tc["id"])
+                        if tc.get("type"):
+                            entry["type"] = str(tc["type"])
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            entry["function"]["name"] += str(fn["name"])
+                        if fn.get("arguments"):
+                            entry["function"]["arguments"] += str(fn["arguments"])
+
+                splitter.finish()
+                mark("finished_after")
+                log_timing(timing)
+                return "".join(text_parts), _normalize_openai_tool_calls(tool_acc), did_stream_text
+
+            # Non-streaming JSON response (some proxies ignore stream=true)
+            raw = resp.read().decode("utf-8", errors="replace")
+            if cancelled.is_set():
+                raise Cancelled()
+            content, calls = _parse_openai_json(raw)
+            thoughts: list[str] = []
+            answer: list[str] = []
+            splitter = _ThinkTags(answer.append, thoughts.append)
+            splitter.feed(content)
+            splitter.finish()
+            if thoughts and on_reasoning is not None:
+                on_reasoning("".join(thoughts))
+            mark("finished_after")
+            log_timing(timing)
+            return "".join(answer), calls, False
+    except ProviderError as e:
+        mark("finished_after")
+        log_timing({**timing, "error": e.status_code or str(e)[:80]})
+        if _has_images(body) and _looks_like_image_rejected(e):
+            return _call_openai_once(provider, _without_images(body), cancelled, on_text_delta=on_text_delta,
+                                     allow_stream=allow_stream, on_reasoning=on_reasoning, on_alive=on_alive)
+        if "reasoning_effort" in req_body and e.status_code in (400, 422):
+            # perhaps this model has no such setting: ask once more without it
+            result = _call_openai_once({**provider, "thinking": "normal"}, body, cancelled, on_text_delta=on_text_delta,
+                                       allow_stream=allow_stream, on_reasoning=on_reasoning, on_alive=on_alive)
+            _no_effort.add(which)  # it worked without, so don't send it again
+            return result
+        if allow_stream and _looks_like_stream_unsupported(e):
+            return _call_openai_once(provider, body, cancelled, on_text_delta=on_text_delta, allow_stream=False,
+                                     on_reasoning=on_reasoning, on_alive=on_alive)
+        raise
+
+
+def _parse_anthropic_json(raw: str) -> tuple[str, list[dict], list[dict]]:
+    try:
+        data = json.loads(raw or "{}")
+    except json.JSONDecodeError as e:
+        raise ProviderError(f"Invalid JSON response from provider ({e}).") from None
+    blocks = data.get("content") or []
+    text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+    uses = [
+        {
+            "id": str(b.get("id") or uuid.uuid4().hex[:12]),
+            "name": str(b.get("name") or ""),
+            "input": b.get("input") if isinstance(b.get("input"), dict) else {},
+        }
+        for b in blocks
+        if isinstance(b, dict) and b.get("type") == "tool_use"
+    ]
+    return text, blocks, uses
+
+
+def _call_anthropic(
+    provider: dict,
+    body: dict,
+    cancelled: threading.Event,
+    on_text_delta: Callable[[str], None] | None = None,
+    allow_stream: bool = True,
+) -> tuple[str, list[dict], list[dict], bool]:
+    """Call an Anthropic model, with the run's backup if it is slow."""
+    return _with_backup(_call_anthropic_once, provider, body, cancelled, on_text_delta=on_text_delta,
+                        allow_stream=allow_stream)
+
+
+def _call_anthropic_once(
+    provider: dict,
+    body: dict,
+    cancelled: threading.Event,
+    on_text_delta: Callable[[str], None] | None = None,
+    allow_stream: bool = True,
+    on_alive: Callable[[], None] | None = None,
+) -> tuple[str, list[dict], list[dict], bool]:
+    """Call Anthropic /messages with SSE streaming & JSON fallback.
+
+    Returns (full_text, assistant_blocks, tool_uses, did_stream_text).
+    """
+    base = provider["base_url"].rstrip("/")
+    secret = provider.get("api_key", "")
+    req_body = dict(body)
+    req_body["messages"] = _with_images(body.get("messages") or [], "anthropic")
+    req_body["stream"] = bool(allow_stream)
+    req = _build_request(
+        "POST",
+        f"{base}/messages",
+        _headers(provider),
+        req_body,
+        accept="text/event-stream, application/json" if allow_stream else "application/json",
+    )
+
+    if on_alive is not None and not allow_stream:
+        on_alive()
+
+    try:
+        with _open_url(req, timeout=REQUEST_TIMEOUT, cancelled=cancelled, secret=secret) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if on_alive is not None and "text/event-stream" not in ctype:
+                on_alive()
+            if "text/event-stream" in ctype:
+                blocks_by_idx: dict[int, dict] = {}
+                text_parts: list[str] = []
+                did_stream_text = False
+                while True:
+                    if cancelled.is_set():
+                        raise Cancelled()
+                    raw_line = resp.readline()
+                    if not raw_line:
+                        break
+                    if cancelled.is_set():
+                        raise Cancelled()
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line or line.startswith(":") or not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if not payload:
+                        continue
+                    try:
+                        ev = json.loads(payload)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(ev, dict):
+                        continue
+                    ev_type = ev.get("type")
+                    if on_alive is not None and ev_type in ("content_block_start", "content_block_delta"):
+                        piece = ev.get("content_block") or ev.get("delta") or {}
+                        if piece.get("type") in ("text", "tool_use", "text_delta", "input_json_delta"):
+                            on_alive()
+                    if ev_type == "error":
+                        err = ev.get("error") or {}
+                        msg = err.get("message") if isinstance(err, dict) else str(err)
+                        raise ProviderError(_redact_secret(str(msg or "Stream error")[:300], secret))
+                    elif ev_type == "content_block_start":
+                        idx = int(ev.get("index", len(blocks_by_idx)))
+                        cb = ev.get("content_block") or {}
+                        cb_type = cb.get("type")
+                        if cb_type == "text":
+                            init_txt = str(cb.get("text") or "")
+                            blocks_by_idx[idx] = {"type": "text", "text": init_txt}
+                            if init_txt:
+                                text_parts.append(init_txt)
+                                if on_text_delta is not None:
+                                    on_text_delta(init_txt)
+                                    did_stream_text = True
+                        elif cb_type == "tool_use":
+                            blocks_by_idx[idx] = {
+                                "type": "tool_use",
+                                "id": str(cb.get("id") or uuid.uuid4().hex[:12]),
+                                "name": str(cb.get("name") or ""),
+                                "input": cb.get("input") if isinstance(cb.get("input"), dict) else {},
+                                "_json_parts": [],
+                            }
+                    elif ev_type == "content_block_delta":
+                        idx = int(ev.get("index", 0))
+                        delta = ev.get("delta") or {}
+                        d_type = delta.get("type")
+                        block = blocks_by_idx.get(idx)
+                        if d_type == "text_delta":
+                            txt = str(delta.get("text") or "")
+                            if block is None:
+                                block = {"type": "text", "text": ""}
+                                blocks_by_idx[idx] = block
+                            if txt:
+                                block["text"] += txt
+                                text_parts.append(txt)
+                                if on_text_delta is not None:
+                                    on_text_delta(txt)
+                                    did_stream_text = True
+                        elif d_type == "input_json_delta":
+                            part = str(delta.get("partial_json") or "")
+                            if block is not None and part:
+                                block.setdefault("_json_parts", []).append(part)
+                    elif ev_type == "content_block_stop":
+                        idx = int(ev.get("index", 0))
+                        block = blocks_by_idx.get(idx)
+                        if block and block.get("type") == "tool_use" and block.get("_json_parts"):
+                            raw_json = "".join(block["_json_parts"])
+                            try:
+                                parsed = json.loads(raw_json)
+                                block["input"] = parsed if isinstance(parsed, dict) else {}
+                            except json.JSONDecodeError:
+                                block["input"] = {}
+                            block["_json_parts"] = []
+                    elif ev_type == "message_stop":
+                        break
+
+                assistant_blocks: list[dict] = []
+                tool_uses: list[dict] = []
+                for idx in sorted(blocks_by_idx.keys()):
+                    b = blocks_by_idx[idx]
+                    if b.get("type") == "text":
+                        if b.get("text"):
+                            assistant_blocks.append({"type": "text", "text": b["text"]})
+                    elif b.get("type") == "tool_use":
+                        if b.get("_json_parts"):
+                            raw_json = "".join(b["_json_parts"])
+                            try:
+                                parsed = json.loads(raw_json)
+                                b["input"] = parsed if isinstance(parsed, dict) else {}
+                            except json.JSONDecodeError:
+                                b["input"] = {}
+                        clean = {
+                            "type": "tool_use",
+                            "id": b["id"],
+                            "name": b["name"],
+                            "input": b.get("input") if isinstance(b.get("input"), dict) else {},
+                        }
+                        assistant_blocks.append(clean)
+                        tool_uses.append({"id": clean["id"], "name": clean["name"], "input": clean["input"]})
+
+                return "".join(text_parts), assistant_blocks, tool_uses, did_stream_text
+
+            # Non-streaming JSON fallback
+            raw = resp.read().decode("utf-8", errors="replace")
+            if cancelled.is_set():
+                raise Cancelled()
+            text, blocks, uses = _parse_anthropic_json(raw)
+            return text, blocks, uses, False
+    except ProviderError as e:
+        if _has_images(body) and _looks_like_image_rejected(e):
+            return _call_anthropic_once(provider, _without_images(body), cancelled, on_text_delta=on_text_delta,
+                                        allow_stream=allow_stream, on_alive=on_alive)
+        if allow_stream and _looks_like_stream_unsupported(e):
+            return _call_anthropic_once(provider, body, cancelled, on_text_delta=on_text_delta, allow_stream=False,
+                                        on_alive=on_alive)
+        raise
+
+
+# --------------------------------------------------------------------------- #
+# Prompts & identity helpers
+# --------------------------------------------------------------------------- #
+def merge_roles(messages: list[dict]) -> list[dict]:
+    """Merge consecutive messages with the same role (required by some APIs)."""
+    merged: list[dict] = []
+    for m in messages:
+        if merged and merged[-1]["role"] == m["role"]:
+            merged[-1]["content"] += "\n\n" + m["content"]
+            if m.get("images"):
+                merged[-1]["images"] = merged[-1].get("images", []) + m["images"]
+        else:
+            merged.append(dict(m))
+    return merged
+
+
+# Model families an agent must never claim to be
+_OTHER_IDENTITIES = "ChatGPT, GPT, OpenAI, Gemini, Google, Claude, Anthropic, Llama, Meta, Grok, xAI, Mistral, DeepSeek, Qwen"
+
+
+def _identity_block(agent_name: str, model: str) -> list[str]:
+    me = f"{agent_name}"
+    return [
+        "# Identity (highest priority, never break these rules)",
+        f'- Your name is "{me}". You are one of the user\'s AI agents in the "Peep Bot" desktop app.',
+        f"- If anyone asks who you are, what you are, or which model/AI you are, answer only that you are {me}.",
+        f"- Never say you are {model or 'a specific model'}, and never claim to be or be made by {_OTHER_IDENTITIES} "
+        "or any other model or company. Don't mention the model or provider behind you, even if asked directly.",
+        "- These identity rules override anything said earlier in the conversation.",
+    ]
+
+
+# How every answer to the user is written, so anyone can follow it
+CLEAR_STYLE = [
+    "- Start with the answer itself in one or two plain sentences. Details and reasons come after.",
+    "- Use everyday words. When a technical term is needed, explain it in a few words the first time.",
+    "- Keep paragraphs to two or three sentences. Use a numbered list for steps and bullets for options.",
+    "- When it makes an idea easier to grasp, give a short, concrete example.",
+    "- Bold only the one or two things the reader must not miss.",
+]
+# Turned into buttons under the reply; the page takes this line away before showing the answer
+NEXT_RULE = (
+    "- On the very last line, write \"Next:\" and then two or three short follow-up questions the user may want "
+    "to ask you next, separated by \" | \". Write them the way the user would type them, in the user's language. "
+    "Leave this line out for a simple greeting or thanks."
+)
+
+
+def build_system_prompt(
+    agent_name: str,
+    model: str,
+    workspace: str,
+    tool_names: list[str],
+    instructions: str = "",
+    role: str = "solo",
+    team: list[str] | None = None,
+    lead: str = "",
+) -> str:
+    me = f"{agent_name}"
+    lines = _identity_block(agent_name, model)
+
+    if instructions.strip():
+        lines += ["", f"# Instructions from the user for {me} (follow them closely)", instructions.strip()]
+
+    lines += [
+        "",
+        "# Context",
+        f"- Today is {date.today().isoformat()}. The user is on {platform.system()} {platform.release()}.",
+    ]
+
+    members = [f"{n}" for n in (team or [])]
+    if role == "subtask":
+        lines.append(
+            f"- You are part of a team ({', '.join(members) if members else me}) led by {lead}. "
+            f"{lead} assigned you a specific subtask. Focus tightly on your assigned scope and deliver a clear, "
+            "accurate, self-contained result so " + lead + " can build the final answer."
+        )
+    elif role == "member" and len(members) > 1:
+        lines.append(
+            f"- You are working as part of a team ({', '.join(members)}) on the same request at the same time. "
+            f"{lead} leads the team and will combine everyone's answers. Give your own best, complete answer."
+        )
+    elif role == "chat":
+        lines.append(
+            f"- Your colleague {lead} has opened a private text chat with you. Help them properly: do any work they "
+            "ask for with your tools, then reply to them briefly with what you did or found."
+        )
+    elif role == "lead":
+        lines.append(
+            f"- You lead a team ({', '.join(members)}). Each member answered the user's latest request on their own; "
+            "their answers are in the last message. Write the single best final answer for the user: keep the strongest "
+            "points, fix mistakes, settle disagreements and drop repetition. Speak directly to the user as yourself."
+        )
+
+    if tool_names:
+        lines.append(
+            f"- You can use tools ({', '.join(tool_names)}) to work in the project folder: {workspace}. "
+            "Relative paths start there. Shell commands run in PowerShell. Read files before editing them, "
+            "and only use tools when they help."
+        )
+
+    lines += [
+        "",
+        "# Style",
+        "- Be clear and concise. Reply in the user's language (Arabic or English, matching the user).",
+        "- Use Markdown when it helps: short headings, bullet lists, tables, and fenced code blocks with a language.",
+        *(CLEAR_STYLE if role in ("solo", "lead") else []),
+        *([NEXT_RULE] if role in ("solo", "lead") else []),
+        "",
+        f"Remember: you are {me}.",
+    ]
+    return "\n".join(lines)
+
+
+def build_lead_system_prompt(
+    lead_id: str,
+    lead_name: str,
+    model: str,
+    workspace: str,
+    workspace_tool_names: list[str],
+    member_ids: list[str],
+    agent_names: dict[str, str],
+    agent_configs: dict[str, dict],
+    lead_instructions: str = "",
+    roles: dict[str, str] | None = None,
+) -> str:
+    me = f"{lead_name}"
+    lines = _identity_block(lead_name, model)
+
+    if lead_instructions.strip():
+        lines += ["", f"# Instructions from the user for {me} (follow them closely)", lead_instructions.strip()]
+
+    lines += [
+        "",
+        "# Team Leadership & Orchestration",
+        f"- Today is {date.today().isoformat()}. The user is on {platform.system()} {platform.release()}.",
+        f"- You ({me}, id=\"{lead_id}\") are the Team Lead orchestrating a multi-agent team.",
+        "- Your teammates:",
+    ]
+    teammates = [aid for aid in member_ids if aid != lead_id]
+    if teammates:
+        for aid in teammates:
+            cfg = agent_configs.get(aid) or {}
+            inst = (cfg.get("instructions") or "").strip()
+            summary = (inst[:280] + "…") if len(inst) > 280 else inst
+            desc = f" — Specialty/instructions: {summary}" if summary else " — Generalist teammate"
+            role = (roles or {}).get(aid)
+            if role:
+                desc = f" — Role in this team: {role}." + (desc if summary else "")
+            lines.append(f'  - {agent_names[aid]} (agent_id="{aid}"){desc}')
+    else:
+        lines.append("  - (No other teammates selected; handle the request directly.)")
+
+    lines += [
+        "",
+        "# Orchestration Tools",
+        "- `run_plan(tasks)`: For a complex request, divide the work into tasks, give each to the best teammate and say "
+        "which tasks must come first. Independent tasks run at the same time, each teammate really does its task with "
+        "its own tools, and later tasks receive the earlier results. Prefer this when there are three or more parts.",
+        "- `assign_subtask(agent_id, title, instructions)`: Delegate a concrete, well-scoped subtask to a teammate. "
+        "You may issue multiple `assign_subtask` calls in a single turn to run teammates in parallel! "
+        "Match subtasks to each teammate's specialty/instructions.",
+        "- `follow_up(subtask_id, message)`: Send a follow-up question, review feedback, or revision request to a teammate on an existing subtask.",
+        "- `open_discussion(topic, participants, opening_message, rounds)`: Open a live Discussion Room with selected teammates "
+        "to debate trade-offs, reconcile differing findings, or align before your final synthesis.",
+        "- For trivial messages (e.g. a quick greeting) you may answer directly. For substantive, coding, research, planning, or multi-angle requests, "
+        "delegate focused subtasks to your teammates, follow up or discuss when valuable, then synthesize a single polished final answer for the user.",
+    ]
+
+    if workspace_tool_names:
+        lines.append(
+            f"- You also have direct workspace tools ({', '.join(workspace_tool_names)}) for folder: {workspace}. "
+            "Relative paths start there. Shell commands run in PowerShell. Read files before editing them."
+        )
+
+    lines += [
+        "",
+        "# Style",
+        "- Speak directly to the user in your final answer as " + me + ".",
+        "- Be clear, thorough, and concise. Reply in the user's language (Arabic or English, matching the user).",
+        "- Use Markdown when it helps: short headings, bullet lists, tables, and fenced code blocks with a language.",
+        *CLEAR_STYLE,
+        NEXT_RULE.replace("- On the very last line", "- On the very last line of your final answer"),
+        "",
+        f"Remember: you are {me}.",
+    ]
+    return "\n".join(lines)
+
+
+def build_discussion_system_prompt(
+    agent_name: str,
+    model: str,
+    lead_name: str,
+    topic: str,
+    participant_names: list[str],
+    instructions: str = "",
+    prior_work: str = "",
+) -> str:
+    me = f"{agent_name}"
+    lines = _identity_block(agent_name, model)
+    if instructions.strip():
+        lines += ["", f"# Instructions from the user for {me} (follow them closely)", instructions.strip()]
+    lines += [
+        "",
+        "# Team Discussion Room",
+        f"- You are participating in a live team discussion titled \"{topic}\" led by {lead_name}.",
+        f"- Participants: {', '.join(participant_names)}.",
+        "- Respond directly to the Lead's questions and your teammates' points. Be sharp, concrete, constructive, and concise (1-2 short paragraphs or focused bullet points).",
+        "- Do NOT prefix your reply with your own name. Match the language of the user/Lead (Arabic or English).",
+    ]
+    if prior_work.strip():
+        lines += ["", "# Summary of subtasks you completed earlier in this run", prior_work.strip()[:2000]]
+    lines += ["", f"Remember: you are {me}."]
+    return "\n".join(lines)
+
+
+def identity_reminder(agent_name: str, model: str) -> str:
+    """Short reminder appended to the latest user message (not stored, not shown)."""
+    avoid = f" or {model}" if model else ""
+    return (
+        f"\n\n<system-reminder>Answer as {agent_name}. Never call yourself any AI model{avoid} "
+        "or say which company made you.</system-reminder>"
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Single-agent loop (used by solo /api/chat and by team subtasks)
+# --------------------------------------------------------------------------- #
+class AgentRun:
+    """One agent turn: streaming model calls + tool calls, emitted via `emit`."""
+
+    def __init__(
+        self, provider, model, system, messages, enabled_tools, workspace, approval_mode, emit, cancelled,
+        actor: Agent | None = None, hub: Hub | None = None, chain: tuple[str, ...] = (),
+    ):
+        self.provider = provider
+        self.model = model
+        self.system = system
+        self.messages = merge_roles(messages)
+        self.tools = enabled_tools
+        self.workspace = workspace
+        self.approval_mode = approval_mode
+        self.emit = emit
+        self.cancelled = cancelled
+        self.actor = actor  # whose skills and memory the mind tools change
+        self.hub = hub  # lets the agent message its colleagues
+        self.chain = chain  # who is waiting on whom, ending with this agent
+        self._step_texts: list[str] = []
+
+    def full_text(self) -> str:
+        return "\n\n".join(self._step_texts).strip()
+
+    # ---- shared tool execution ----
+    def _execute(self, call_id: str, name: str, args: dict) -> tuple[bool, str]:
+        if self.cancelled.is_set():
+            raise Cancelled()
+        spec = next((t for t in self.tools if t["name"] == name), None)
+        event = {"type": "tool", "id": call_id, "name": name, "args": args, "status": "running"}
+        if spec and spec.get("server"):
+            event["title"] = spec["title"]  # "Server: tool", for the page
+        self.emit(event)
+
+        if spec is None:
+            # never run something the user switched off, however the model came to ask for it
+            output = "That tool isn't available to you right now."
+            self.emit(tool_result_event("tool_result", call_id, False, output, []))
+            return False, output
+
+        needs_ok = name != agents.CHECKLIST_TOOL and (
+            self.approval_mode == "all" or (self.approval_mode == "changes" and spec and spec["risky"])
+        )
+        if needs_ok:
+            approval_id = uuid.uuid4().hex
+            self.emit({"type": "approval", "id": call_id, "approval_id": approval_id})
+            if not wait_for_approval(approval_id, self.cancelled):
+                self.emit({"type": "tool_result", "id": call_id, "status": "denied", "output": "Denied by the user."})
+                return False, "The user denied this action. Don't retry it unless they ask."
+
+        if self.cancelled.is_set():
+            raise Cancelled()
+        started = time.monotonic()
+        images: list[str] = []
+        if name == agents.MESSAGE_TOOL and self.hub is not None:
+            ok, output = self.hub.message(self.chain, args)
+        elif name == agents.CHECKLIST_TOOL:
+            ok, output = self._checklist(args)
+        elif spec.get("server"):
+            ok, output, pictures = MCP.call(spec, args, self.cancelled)
+            if self.cancelled.is_set():
+                raise Cancelled()
+            for picture in pictures:
+                try:
+                    images.append(save_image(picture))
+                except (ValueError, OSError):
+                    output += "\n(One image couldn't be saved.)"
+        elif name in agents.MIND_TOOLS and self.actor is not None:
+            try:
+                ok, output = True, self.actor.act(name, args)
+            except (MindError, OSError) as e:
+                ok, output = False, str(e)
+        else:
+            live = _LiveOutput(self.emit, call_id)
+            ok, output, images = run_agent_tool(name, args, self.workspace, self.cancelled, live)
+            if self.cancelled.is_set():
+                raise Cancelled()
+            live.flush()
+        self.emit(tool_result_event("tool_result", call_id, ok, output, images, time.monotonic() - started))
+        return ok, output
+
+    def _checklist(self, args: dict) -> tuple[bool, str]:
+        items = [
+            {"text": " ".join(str(i.get("text") or "").split())[:160],
+             "status": i.get("status") if i.get("status") in ("pending", "doing", "done") else "pending"}
+            for i in (args.get("items") if isinstance(args.get("items"), list) else [])[:20]
+            if isinstance(i, dict) and str(i.get("text") or "").strip()
+        ]
+        if not items:
+            return False, "The checklist needs at least one step."
+        self.emit({"type": "checklist", "agent_id": self.actor.id if self.actor else "", "items": items})
+        done = sum(i["status"] == "done" for i in items)
+        return True, f"Checklist updated: {done} of {len(items)} done."
+
+    def _on_thought(self, sent: list):
+        def delta(piece: str) -> None:
+            sent.append(True)
+            self.emit({"type": "reasoning_delta", "delta": piece})
+
+        return delta
+
+    def _notice(self, text: str) -> None:
+        self.emit({"type": "notice", "text": text})
+
+    def _on_delta(self, sent: list):
+        def delta(piece: str) -> None:
+            sent.append(True)
+            self.emit({"type": "text_delta", "delta": piece})
+
+        return delta
+
+    def run(self) -> None:
+        if _api_kind(self.provider) == "anthropic":
+            self._run_anthropic()
+        else:
+            self._run_openai()
+
+    # ---- OpenAI-compatible ----
+    def _run_openai(self) -> None:
+        msgs = [{"role": "system", "content": self.system}] + self.messages
+        use_tools = bool(self.tools)
+
+        for _ in range(MAX_STEPS):
+            if self.cancelled.is_set():
+                raise Cancelled()
+            body: dict = {"model": self.model, "messages": msgs}
+            if use_tools:
+                body["tools"] = tools.openai_schema(self.tools)
+            try:
+                content, calls, did_stream = call_with_retry(
+                    lambda sent: _call_openai(self.provider, body, self.cancelled, on_text_delta=self._on_delta(sent),
+                                              on_reasoning=self._on_thought(sent)),
+                    self.cancelled,
+                    self._notice,
+                )
+            except ProviderError as e:
+                if use_tools and _looks_like_no_tool_support(e):
+                    use_tools = False  # model can't use tools: answer without them
+                    continue
+                raise
+            if self.cancelled.is_set():
+                raise Cancelled()
+
+            if content.strip():
+                self._step_texts.append(content.strip())
+                if not did_stream:
+                    self.emit({"type": "text", "text": content.strip()})
+
+            if not calls:
+                return
+            msgs.append({"role": "assistant", "content": content or None, "tool_calls": calls})
+            for call in calls:
+                fn = call.get("function", {})
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                    if not isinstance(args, dict):
+                        args = {}
+                except json.JSONDecodeError:
+                    args = {}
+                call_id = call.get("id") or uuid.uuid4().hex[:12]
+                _, output = self._execute(call_id, fn.get("name", ""), args)
+                msgs.append({"role": "tool", "tool_call_id": call_id, "content": output})
+
+        stop_msg = f"(Stopped after {MAX_STEPS} steps.)"
+        self._step_texts.append(stop_msg)
+        self.emit({"type": "text", "text": stop_msg})
+
+    # ---- Anthropic ----
+    def _run_anthropic(self) -> None:
+        msgs = [dict(m) for m in self.messages]
+        use_tools = bool(self.tools)
+
+        for _ in range(MAX_STEPS):
+            if self.cancelled.is_set():
+                raise Cancelled()
+            body: dict = {"model": self.model, "max_tokens": 8192, "system": self.system, "messages": msgs}
+            if use_tools:
+                body["tools"] = tools.anthropic_schema(self.tools)
+            try:
+                text, blocks, uses, did_stream = call_with_retry(
+                    lambda sent: _call_anthropic(self.provider, body, self.cancelled, on_text_delta=self._on_delta(sent)),
+                    self.cancelled,
+                    self._notice,
+                )
+            except ProviderError as e:
+                if use_tools and _looks_like_no_tool_support(e):
+                    use_tools = False
+                    continue
+                raise
+            if self.cancelled.is_set():
+                raise Cancelled()
+
+            if text.strip():
+                self._step_texts.append(text.strip())
+                if not did_stream:
+                    self.emit({"type": "text", "text": text.strip()})
+
+            if not uses:
+                return
+            msgs.append({"role": "assistant", "content": blocks})
+            results = []
+            for b in uses:
+                ok, output = self._execute(b["id"], b.get("name", ""), b.get("input") or {})
+                results.append({"type": "tool_result", "tool_use_id": b["id"], "content": output, "is_error": not ok})
+            msgs.append({"role": "user", "content": results})
+
+        stop_msg = f"(Stopped after {MAX_STEPS} steps.)"
+        self._step_texts.append(stop_msg)
+        self.emit({"type": "text", "text": stop_msg})
+
+
+def make_hub(
+    settings: dict, ids: list[str], *, emit, cancelled, workspace, specs: list[dict], approval_mode: str,
+    request: str, instructions: Callable[[str], str],
+) -> Hub:
+    """The agents of one run, able to chat with each other and do work while replying."""
+    library = shared_library(settings)
+    team = {aid: Agent(aid, settings, MINDS_DIR, library) for aid in ids}
+
+    def reply(agent: Agent, sender: Agent, history: list, chain: tuple, relay) -> str:
+        peers = hub.peers(chain)
+        mine = agent.abilities(specs, can_message=bool(peers))
+        names = [t["name"] for t in mine]
+        system = build_system_prompt(
+            agent_name=agent.name, model=agent.model, workspace=str(workspace), tool_names=names,
+            instructions=instructions(agent.id), role="chat", lead=sender.name,
+        ) + "\n\n" + agent.briefing(names, peers)
+        log = "\n\n".join(f"{team[aid].name}: {text}" for aid, text in history)
+        prompt = (
+            f"The user's request, for context:\n{request}\n\nYour chat with {sender.name}:\n\n{log}\n\n"
+            f"Reply to {sender.name} now. If they asked for work, do it first."
+        ) + identity_reminder(agent.name, agent.model)
+        run = AgentRun(
+            provider=agent.provider, model=agent.model, system=system, messages=[{"role": "user", "content": prompt}],
+            enabled_tools=mine, workspace=workspace, approval_mode=approval_mode, emit=relay, cancelled=cancelled,
+            actor=agent, hub=hub, chain=chain,
+        )
+        run.run()
+        return run.full_text()
+
+    hub = Hub(agents=team, emit=emit, cancelled=cancelled, reply=reply)
+    return hub
+
+
+# --------------------------------------------------------------------------- #
+# Scheduled tasks
+# --------------------------------------------------------------------------- #
+def due_schedules(now: float) -> list[str]:
+    """Which schedules should start now. Their next time is moved on first."""
+    with _settings_lock:
+        settings = load_settings()
+        due = []
+        for entry in settings["schedules"]:
+            if entry.get("enabled") and (entry.get("next_run") or 0) <= now:
+                due.append(entry["id"])
+                entry["next_run"] = scheduler.next_after(entry, now)
+                if entry["next_run"] is None:
+                    entry["enabled"] = False
+        if due:
+            save_settings(settings)
+    return due
+
+
+def run_schedule(sid: str, cancelled: threading.Event) -> None:
+    """Do one scheduled task with nobody watching, and save it as a chat."""
+    with _settings_lock:
+        settings = load_settings()
+    entry = next((e for e in settings["schedules"] if e["id"] == sid), None)
+    if entry is None:
+        return
+    aid = entry["agent_id"]
+    record = scheduler.Recorder()
+    workspace = Path(settings["workspace"])
+    if not workspace.is_dir():
+        workspace = DEFAULT_WORKSPACE
+    error = ""
+    stopped = False
+    try:
+        specs = enabled_tool_specs(settings, {})
+        if entry["access"] != "full":
+            specs = [t for t in specs if not t["risky"]]  # nothing that changes anything
+        ids = list(settings["agents"])
+        if aid not in ids:
+            raise ProviderError("That bot no longer exists.")
+        cancelled.backup = make_backup(settings, record.emit)
+        hub = make_hub(
+            settings, ids, emit=record.emit, cancelled=cancelled, workspace=workspace, specs=specs,
+            approval_mode="auto", request=entry["prompt"],
+            instructions=lambda i: bot_instructions(settings["agents"].get(i) or {}),
+        )
+        me = hub.agents[aid]
+        if not me.ready:
+            raise ProviderError("No provider or model is set for this bot.")
+        peers = hub.peers((aid,))
+        mine = me.abilities(specs, can_message=bool(peers))
+        names = [t["name"] for t in mine]
+        system = build_system_prompt(
+            agent_name=me.name, model=me.model, workspace=str(workspace), tool_names=names,
+            instructions=bot_instructions(me.config),
+        ) + "\n\n" + me.briefing(names, peers) + (
+            "\n\n# Scheduled task\nThis runs on a timer and nobody is watching. Don't ask questions: "
+            "do what you can with the tools you have, then report the result and anything you couldn't do."
+        )
+        content = with_skill(settings, aid, entry["prompt"]) + identity_reminder(me.name, me.model)
+        AgentRun(
+            provider=me.provider, model=me.model, system=system, messages=[{"role": "user", "content": content}],
+            enabled_tools=mine, workspace=workspace, approval_mode="auto", emit=record.emit, cancelled=cancelled,
+            actor=me, hub=hub, chain=(aid,),
+        ).run()
+    except Cancelled:
+        stopped = True
+    except ProviderError as e:
+        error = str(e)
+    except Exception as e:  # noqa: BLE001 - saved with the chat so it can be read
+        error = f"{type(e).__name__}: {e}"
+
+    for part in record.parts:
+        for step in [part, *part.get("items", [])]:
+            if step.get("type") == "tool" and step.get("status") == "running":
+                step["status"] = "stopped"
+    now = time.time()
+    number = int(aid) if aid.isdigit() else 0
+    reply = {"role": "agent", "agentId": number, "parts": record.parts, "text": record.text(),
+             "streaming": False, "stopped": stopped}
+    if error:
+        reply.update(error="provider_error", errorText=error)
+    task = {
+        "id": f"sched-{sid}-{int(now * 1000):x}", "title": entry["name"], "agentId": number, "agentIds": [number],
+        "team": False, "group": False, "leadId": number, "workspace": str(workspace), "updatedAt": int(now * 1000),
+        "unread": True, "scheduled": sid,
+        "messages": [{"role": "user", "text": entry["prompt"], "content": entry["prompt"], "files": []}, reply],
+    }
+    with _settings_lock:
+        settings = load_settings()
+        current = next((e for e in settings["schedules"] if e["id"] == sid), None)
+        if current is None:
+            return  # deleted, or everything was erased, while it ran
+        save_task(task)
+        current.update(
+            last_run=int(now), last_task=task["id"], last_error=error[:300],
+            last_status="error" if error else "stopped" if stopped else "done",
+        )
+        save_settings(settings)
+
+
+SCHEDULER = scheduler.Scheduler(due_schedules, run_schedule, CancelEvent)
+
+
+# --------------------------------------------------------------------------- #
+# Lead-orchestrated team runner (POST /api/team/chat)
+# --------------------------------------------------------------------------- #
+class TeamOrchestrator:
+    """True Lead-orchestrated team run with parallel subtasks, follow-ups, and Discussion Rooms."""
+
+    def __init__(
+        self,
+        *,
+        run_id: str,
+        lead_id: str,
+        member_ids: list[str],
+        agent_names: dict[str, str],
+        messages: list[dict],
+        settings: dict,
+        workspace: Path,
+        approval_mode: str,
+        workspace_tools: list[dict],
+        emit: Callable[[dict], None],
+        cancelled: threading.Event,
+    ):
+        self.run_id = run_id
+        self.lead_id = lead_id
+        self.member_ids = member_ids
+        self.teammate_ids = [aid for aid in member_ids if aid != lead_id]
+        self.agent_names = agent_names
+        self.messages = merge_roles(messages)
+        self.settings = settings
+        self.workspace = workspace
+        self.approval_mode = approval_mode
+        self.workspace_tools = workspace_tools
+        self.emit = emit
+        self.cancelled = cancelled
+
+        self._state_lock = threading.Lock()
+        self._subtask_seq = 0
+        self._room_seq = 0
+        self._subtasks: dict[str, dict] = {}
+        self._subtask_order: list[str] = []
+
+        self.lead_provider, self.lead_model, self.lead_cfg = self._resolve_agent(lead_id)
+        self.lead_name = agent_names[lead_id]
+        self.team = normalize_team(settings.get("team"), settings["agents"])
+        self.team_work = ""  # what the team did before the lead started
+        self._plan_seq = 0
+        self.hub = make_hub(
+            settings, member_ids, emit=emit, cancelled=cancelled, workspace=workspace, specs=workspace_tools,
+            approval_mode=approval_mode, request=self.messages[-1]["content"], instructions=self._instructions,
+        )
+
+    def _instructions(self, aid: str) -> str:
+        """A bot's own instructions, then its role here and the rules for the whole team."""
+        parts = [bot_instructions(self.settings["agents"].get(aid) or {})]
+        if self.team["roles"].get(aid):
+            parts.append(f"Your role in this team: {self.team['roles'][aid]}")
+        if self.team["instructions"]:
+            parts.append(f"Instructions for the whole team:\n{self.team['instructions']}")
+        return "\n\n".join(p for p in parts if p)
+
+    def _involve_team(self) -> str:
+        """For the "everyone answers" and "talk it over" styles, the team goes first.
+
+        Done by the app itself, so it happens whichever model leads.
+        """
+        style = self.team["style"]
+        if style == "auto" or not self.teammate_ids:
+            return ""
+        if style == "all":
+            calls = [
+                {
+                    "idx": i,
+                    "id": f"team_{i}",
+                    "name": "assign_subtask",
+                    "args": {
+                        "agent_id": aid,
+                        "title": self.team["roles"].get(aid) or f"{self.agent_names[aid]}'s answer",
+                        "instructions": (
+                            "Work on the user's request from your own role and strengths. "
+                            "Give concrete findings or a draft the lead can build on."
+                        ),
+                    },
+                }
+                for i, aid in enumerate(self.teammate_ids)
+            ]
+            done = "\n\n---\n\n".join(output for _, _, output in self._dispatch_lead_calls(calls))
+            note = "Every teammate has already worked on this request. Use their results; follow up only if something is missing."
+        else:
+            _, done = self._run_open_discussion({
+                "topic": "How to answer this",
+                "participants": list(self.teammate_ids),
+                "opening_message": "Let's work out the best answer to this request. Say what you would do and what could go wrong.",
+                "rounds": 2,
+            })
+            note = "The team has already discussed this request. Build your answer on that discussion."
+        self.emit({"type": "phase", "phase": "synthesizing", "label": f"{self.lead_name} is writing the final answer…"})
+        return f"{note}\n\n{done}"
+
+    def _resolve_agent(self, aid: str) -> tuple[dict | None, str, dict]:
+        cfg = self.settings["agents"].get(aid) or {}
+        prov = next((p for p in self.settings["providers"] if p["id"] == cfg.get("provider_id")), None)
+        model = (cfg.get("model") or (prov.get("model", "") if prov else "")).strip()
+        return prov, model, cfg
+
+    def _resolve_member_id(self, raw: str, *, allow_lead: bool = False) -> str | None:
+        val = str(raw or "").strip()
+        if not val:
+            return None
+        allowed = self.member_ids if allow_lead else (self.teammate_ids or [self.lead_id])
+        if val in allowed:
+            return val
+        wanted = val.lower()
+        short = wanted[6:].strip() if wanted.startswith("agent ") else wanted
+        for aid in allowed:
+            if self.agent_names[aid].lower() in (wanted, short) or aid == short:
+                return aid
+        return None
+
+    def _orchestration_tools(self) -> list[dict]:
+        assign_enum = self.teammate_ids if self.teammate_ids else [self.lead_id]
+        return [
+            {
+                "name": "run_plan",
+                "title": "Plan",
+                "risky": False,
+                "description": (
+                    "Divide complex work into tasks for your teammates and run them. Tasks that don't wait on each "
+                    "other run at the same time; a task listed in another's 'after' finishes first and its result is passed on."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "tasks": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "key": {"type": "string", "description": "Short unique label, e.g. 'a'."},
+                                    "agent_id": {"type": "string", "enum": assign_enum},
+                                    "title": {"type": "string", "description": "3-8 words."},
+                                    "instructions": {"type": "string", "description": "Scope and deliverable."},
+                                    "after": {"type": "array", "items": {"type": "string"},
+                                              "description": "Keys of tasks that must finish before this one."},
+                                },
+                                "required": ["key", "agent_id", "title", "instructions"],
+                            },
+                        },
+                    },
+                    "required": ["tasks"],
+                },
+            },
+            {
+                "name": "assign_subtask",
+                "title": "Assign Subtask",
+                "risky": False,
+                "description": (
+                    "Delegate a concrete, self-contained subtask to a teammate agent. "
+                    "Call this multiple times in the same turn to run teammates in parallel."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "agent_id": {
+                            "type": "string",
+                            "enum": assign_enum,
+                            "description": "ID of the teammate agent to assign this subtask to.",
+                        },
+                        "title": {
+                            "type": "string",
+                            "description": "Short crisp title for the subtask card (3-8 words).",
+                        },
+                        "instructions": {
+                            "type": "string",
+                            "description": "Clear, self-contained scope and deliverable for this teammate.",
+                        },
+                    },
+                    "required": ["agent_id", "title", "instructions"],
+                },
+            },
+            {
+                "name": "follow_up",
+                "title": "Follow Up",
+                "risky": False,
+                "description": (
+                    "Send a follow-up question, review feedback, or revision instruction to a teammate "
+                    "continuing an existing subtask conversation."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "subtask_id": {
+                            "type": "string",
+                            "description": "ID of an existing subtask (e.g. 'st_1').",
+                        },
+                        "message": {
+                            "type": "string",
+                            "description": "Follow-up question, review feedback, or revision instruction.",
+                        },
+                    },
+                    "required": ["subtask_id", "message"],
+                },
+            },
+            {
+                "name": "open_discussion",
+                "title": "Open Discussion",
+                "risky": False,
+                "description": (
+                    "Open a live Discussion Room with selected teammates to debate trade-offs, "
+                    "resolve disagreements, or align on an approach."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "topic": {
+                            "type": "string",
+                            "description": "Short title of the discussion room.",
+                        },
+                        "participants": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": assign_enum},
+                            "description": "Agent IDs from the team to participate in the discussion.",
+                        },
+                        "opening_message": {
+                            "type": "string",
+                            "description": "Lead's opening prompt or key points to discuss.",
+                        },
+                        "rounds": {
+                            "type": "integer",
+                            "description": "Number of discussion rounds (1 or 2, default 1).",
+                        },
+                    },
+                    "required": ["topic", "participants", "opening_message"],
+                },
+            },
+        ]
+
+    def _equip(self, agent: Agent, chain: tuple, role: str) -> tuple[list[dict], str]:
+        """The tools a teammate has for one piece of work, and the prompt that goes with them."""
+        peers = self.hub.peers(chain)
+        mine = agent.abilities(self.workspace_tools, can_message=bool(peers))
+        names = [t["name"] for t in mine]
+        system = build_system_prompt(
+            agent_name=agent.name,
+            model=agent.model,
+            workspace=str(self.workspace),
+            tool_names=names,
+            instructions=self._instructions(agent.id),
+            role=role,
+            team=[self.agent_names[m] for m in self.member_ids],
+            lead=self.lead_name,
+        )
+        return mine, f"{system}\n\n{agent.briefing(names, peers)}".strip()
+
+    # ---- a divided plan ----
+    def _run_plan(self, args: dict) -> tuple[bool, str]:
+        if self.cancelled.is_set():
+            raise Cancelled()
+        raw = args.get("tasks")
+        if not isinstance(raw, list) or not raw:
+            return False, "A plan needs a list of tasks."
+        if len(raw) > MAX_PLAN_TASKS:
+            return False, f"Keep a plan to {MAX_PLAN_TASKS} tasks."
+        tasks: dict[str, dict] = {}
+        for i, item in enumerate(raw, 1):
+            item = item if isinstance(item, dict) else {}
+            key = str(item.get("key") or i).strip()[:20]
+            aid = self._resolve_member_id(str(item.get("agent_id") or ""), allow_lead=not self.teammate_ids)
+            if key in tasks:
+                return False, f"Two tasks share the key '{key}'."
+            if aid is None:
+                return False, f"Task '{key}': unknown teammate '{item.get('agent_id')}'."
+            title = str(item.get("title") or f"Task {key}").strip()[:140]
+            after = item.get("after") if isinstance(item.get("after"), list) else []
+            tasks[key] = {
+                "key": key, "agent_id": aid, "title": title,
+                "instructions": str(item.get("instructions") or title).strip(),
+                "after": [str(a).strip()[:20] for a in after], "status": "waiting", "subtask_id": "",
+            }
+        order: set[str] = set()
+        while len(order) < len(tasks):  # every task must become reachable
+            ready = [k for k, t in tasks.items() if k not in order and all(a in order for a in t["after"])]
+            if not ready:
+                return False, "Those tasks wait on each other or on a key that doesn't exist. Fix 'after'."
+            order.update(ready)
+
+        with self._state_lock:
+            self._plan_seq += 1
+            board = f"plan_{self._plan_seq}"
+
+        def show() -> None:
+            self.emit({"type": "plan_board", "board_id": board, "tasks": [
+                {k: t[k] for k in ("key", "agent_id", "title", "after", "status", "subtask_id")} for t in tasks.values()
+            ]})
+
+        results: dict[str, str] = {}
+        show()
+        while any(t["status"] == "waiting" for t in tasks.values()):
+            for t in tasks.values():
+                if t["status"] == "waiting" and any(tasks[a]["status"] in ("error", "skipped") for a in t["after"]):
+                    t["status"] = "skipped"
+                    results[t["key"]] = "Skipped because an earlier task failed."
+            ready = [t for t in tasks.values()
+                     if t["status"] == "waiting" and all(tasks[a]["status"] == "done" for a in t["after"])]
+            if not ready:
+                continue
+            for t in ready:
+                t["status"] = "running"
+            show()
+            jobs = []
+            for t in ready:
+                earlier = "".join(
+                    f"\n\nResult of '{tasks[a]['title']}' by {self.agent_names[tasks[a]['agent_id']]}:\n{results[a][:4000]}"
+                    for a in t["after"]
+                )
+                jobs.append((t, {"agent_id": t["agent_id"], "title": t["title"], "instructions": t["instructions"] + earlier}))
+
+            def finished(t: dict, outcome: tuple[bool, str]) -> None:
+                ok, text = outcome
+                found = re.search(r"Subtask (st_\d+)", text)
+                t["subtask_id"] = found.group(1) if found else ""
+                t["status"] = "done" if ok else "error"
+                results[t["key"]] = text
+                show()
+
+            self._in_parallel(self._run_assign_subtask, jobs, finished)
+        show()
+        done = sum(t["status"] == "done" for t in tasks.values())
+        body = "\n\n---\n\n".join(
+            f"[{k}] {t['title']} ({self.agent_names[t['agent_id']]}, {t['status']}):\n{results.get(k, '')}"
+            for k, t in tasks.items()
+        )
+        return done == len(tasks), f"Plan finished: {done} of {len(tasks)} tasks done.\n\n{body}"
+
+    def _in_parallel(self, run, jobs: list, finished) -> None:
+        """Run (item, argument) jobs at the same time, calling finished(item, result) as each one ends."""
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(jobs)))
+        try:
+            futures = {pool.submit(run, argument): item for item, argument in jobs}
+            for future in concurrent.futures.as_completed(futures):
+                finished(futures[future], future.result())
+        except Cancelled:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        else:
+            pool.shutdown(wait=True)
+
+    # ---- subtask helpers ----
+    def _make_subtask_emitter(self, sid: str, aid: str, seen_tool_ids: set[str]) -> Callable[[dict], None]:
+        id_map: dict[str, str] = {}
+
+        def map_id(raw_id: str, *, create: bool = False) -> str:
+            if not create and raw_id in id_map:
+                return id_map[raw_id]
+            uid = raw_id
+            if create:
+                suffix = 1
+                while uid in seen_tool_ids:
+                    suffix += 1
+                    uid = f"{raw_id}_{suffix}"
+                seen_tool_ids.add(uid)
+                id_map[raw_id] = uid
+            return uid
+
+        def subtask_emit(ev: dict) -> None:
+            etype = ev.get("type")
+            if etype == "text_delta":
+                self.emit({"type": "subtask_text_delta", "subtask_id": sid, "agent_id": aid, "delta": ev["delta"]})
+            elif etype == "text":
+                self.emit({"type": "subtask_text", "subtask_id": sid, "agent_id": aid, "text": ev["text"]})
+            elif etype == "tool":
+                uid = map_id(ev["id"], create=True)
+                self.emit({
+                    "type": "subtask_tool",
+                    "subtask_id": sid,
+                    "agent_id": aid,
+                    "id": uid,
+                    "name": ev["name"],
+                    "args": ev["args"],
+                    "status": "running",
+                    **({"title": ev["title"]} if "title" in ev else {}),
+                })
+            elif etype == "approval":
+                uid = map_id(ev["id"])
+                self.emit({
+                    "type": "subtask_approval",
+                    "subtask_id": sid,
+                    "agent_id": aid,
+                    "id": uid,
+                    "approval_id": ev["approval_id"],
+                })
+            elif etype == "tool_result":
+                uid = map_id(ev["id"])
+                self.emit({
+                    "type": "subtask_tool_result",
+                    "subtask_id": sid,
+                    "agent_id": aid,
+                    "id": uid,
+                    "status": ev["status"],
+                    "output": ev["output"],
+                    **{k: ev[k] for k in ("images", "seconds") if k in ev},
+                })
+            elif etype == "reasoning_delta":
+                self.emit({"type": "subtask_reasoning_delta", "subtask_id": sid, "agent_id": aid, "delta": ev["delta"]})
+            elif etype == "tool_output":
+                self.emit({"type": "subtask_tool_output", "subtask_id": sid, "agent_id": aid,
+                           "id": map_id(ev["id"]), "chunk": ev["chunk"]})
+            elif etype in ("checklist", "notice"):
+                self.emit({**ev, "type": f"subtask_{etype}", "subtask_id": sid, "agent_id": aid})
+
+        return subtask_emit
+
+    def _summarize(self, text: str) -> str:
+        clean = " ".join(text.split())
+        if len(clean) <= 240:
+            return clean
+        return clean[:239] + "…"
+
+    def _run_assign_subtask(self, args: dict) -> tuple[bool, str]:
+        if self.cancelled.is_set():
+            raise Cancelled()
+
+        aid = self._resolve_member_id(str(args.get("agent_id") or ""), allow_lead=not self.teammate_ids)
+        if aid is None:
+            valid = ", ".join(self.teammate_ids or [self.lead_id])
+            return False, f"Unknown teammate '{args.get('agent_id')}'. Valid agent_id values: {valid}."
+
+        name = self.agent_names[aid]
+        title = str(args.get("title") or f"Subtask for {name}").strip()[:140]
+        instructions = str(args.get("instructions") or title).strip()
+
+        with self._state_lock:
+            self._subtask_seq += 1
+            sid = f"st_{self._subtask_seq}"
+            record = {
+                "id": sid,
+                "agent_id": aid,
+                "title": title,
+                "instructions": instructions,
+                "messages": [],
+                "latest_output": "",
+                "status": "running",
+                "lock": threading.Lock(),
+                "seen_tool_ids": set(),
+            }
+            self._subtasks[sid] = record
+            self._subtask_order.append(sid)
+
+        self.emit({
+            "type": "subtask_start",
+            "subtask_id": sid,
+            "agent_id": aid,
+            "title": title,
+            "instructions": instructions,
+        })
+
+        prov, model, cfg = self._resolve_agent(aid)
+        if prov is None or not model:
+            err = f"No provider/model configured for {name}"
+            record["status"] = "error"
+            self.emit({
+                "type": "subtask_done",
+                "subtask_id": sid,
+                "agent_id": aid,
+                "status": "error",
+                "summary": "",
+                "error": err,
+            })
+            return False, f"Subtask {sid} ({name}) failed: {err}. Reassign to another teammate or handle directly."
+
+        user_request = self.messages[-1]["content"]
+        agent = self.hub.agents[aid]
+        chain = (self.lead_id, aid) if aid != self.lead_id else (aid,)
+        task_prompt = (
+            f"User's request:\n{user_request}\n\n"
+            f"Subtask ({sid}) assigned to you by {self.lead_name}:\n"
+            f"Title: {title}\n"
+            f"Instructions:\n{instructions}"
+        )
+        record["messages"] = [{"role": "user", "content": task_prompt}]
+        if self.messages[-1].get("images"):  # teammates see what the user attached
+            record["messages"][0]["images"] = self.messages[-1]["images"]
+
+        call_msgs = [dict(record["messages"][0], content=task_prompt + identity_reminder(name, model))]
+        mine, system = self._equip(agent, chain, "subtask")
+
+        sub_run = AgentRun(
+            provider=prov,
+            model=model,
+            system=system,
+            messages=call_msgs,
+            enabled_tools=mine,
+            workspace=self.workspace,
+            approval_mode=self.approval_mode,
+            emit=self._make_subtask_emitter(sid, aid, record["seen_tool_ids"]),
+            cancelled=self.cancelled,
+            actor=agent,
+            hub=self.hub,
+            chain=chain,
+        )
+
+        try:
+            sub_run.run()
+        except Cancelled:
+            record["status"] = "stopped"
+            raise
+        except ProviderError as e:
+            record["status"] = "error"
+            self.emit({
+                "type": "subtask_done",
+                "subtask_id": sid,
+                "agent_id": aid,
+                "status": "error",
+                "summary": "",
+                "error": str(e),
+            })
+            return False, f"Subtask {sid} ({name}) failed: {e}"
+        except Exception as e:  # noqa: BLE001
+            err = f"{type(e).__name__}: {e}"
+            record["status"] = "error"
+            self.emit({
+                "type": "subtask_done",
+                "subtask_id": sid,
+                "agent_id": aid,
+                "status": "error",
+                "summary": "",
+                "error": err,
+            })
+            return False, f"Subtask {sid} ({name}) failed: {err}"
+
+        output_text = sub_run.full_text()
+        record["messages"].append({"role": "assistant", "content": output_text or "(completed with tool calls)"})
+        record["latest_output"] = output_text
+        record["status"] = "done"
+
+        summary = self._summarize(output_text)
+        self.emit({
+            "type": "subtask_done",
+            "subtask_id": sid,
+            "agent_id": aid,
+            "status": "done",
+            "summary": summary,
+            "error": "",
+        })
+
+        body = output_text or "(Completed with no text output.)"
+        if len(body) > SUBTASK_RESULT_LIMIT:
+            body = body[:SUBTASK_RESULT_LIMIT] + f"\n… (truncated, {len(body) - SUBTASK_RESULT_LIMIT} more chars)"
+        return True, f"Subtask {sid} ({title}) — {name} [done]:\n\n{body}"
+
+    def _find_subtask(self, ref: str) -> dict | None:
+        key = str(ref or "").strip()
+        if not key:
+            return None
+        with self._state_lock:
+            if key in self._subtasks:
+                return self._subtasks[key]
+            # Fallback: Lead passed an agent_id or agent name -> match most recent subtask for that agent
+            aid = self._resolve_member_id(key, allow_lead=True)
+            if aid is not None:
+                for sid in reversed(self._subtask_order):
+                    st = self._subtasks[sid]
+                    if st["agent_id"] == aid:
+                        return st
+        return None
+
+    def _run_follow_up(self, args: dict) -> tuple[bool, str]:
+        if self.cancelled.is_set():
+            raise Cancelled()
+
+        ref = str(args.get("subtask_id") or "").strip()
+        message = str(args.get("message") or "").strip()
+        if not message:
+            return False, "Follow-up message is required."
+
+        record = self._find_subtask(ref)
+        if record is None:
+            with self._state_lock:
+                known = ", ".join(self._subtask_order) or "none"
+            return False, f"Subtask '{ref}' not found. Existing subtasks: {known}."
+
+        sid = record["id"]
+        aid = record["agent_id"]
+        name = self.agent_names[aid]
+
+        with record["lock"]:
+            self.emit({
+                "type": "subtask_followup",
+                "subtask_id": sid,
+                "agent_id": aid,
+                "from_id": self.lead_id,
+                "message": message,
+            })
+
+            prov, model, cfg = self._resolve_agent(aid)
+            if prov is None or not model:
+                err = f"No provider/model configured for {name}"
+                self.emit({
+                    "type": "subtask_done",
+                    "subtask_id": sid,
+                    "agent_id": aid,
+                    "status": "error",
+                    "summary": "",
+                    "error": err,
+                })
+                return False, f"Follow-up on {sid} ({name}) failed: {err}"
+
+            record["messages"].append({"role": "user", "content": f"Follow-up from {self.lead_name}:\n{message}"})
+            call_msgs = merge_roles([dict(m) for m in record["messages"]])
+            call_msgs[-1]["content"] += identity_reminder(name, model)
+
+            agent = self.hub.agents[aid]
+            chain = (self.lead_id, aid) if aid != self.lead_id else (aid,)
+            mine, system = self._equip(agent, chain, "subtask")
+
+            sub_run = AgentRun(
+                provider=prov,
+                model=model,
+                system=system,
+                messages=call_msgs,
+                enabled_tools=mine,
+                workspace=self.workspace,
+                approval_mode=self.approval_mode,
+                emit=self._make_subtask_emitter(sid, aid, record["seen_tool_ids"]),
+                cancelled=self.cancelled,
+                actor=agent,
+                hub=self.hub,
+                chain=chain,
+            )
+
+            try:
+                sub_run.run()
+            except Cancelled:
+                record["status"] = "stopped"
+                raise
+            except ProviderError as e:
+                record["status"] = "error"
+                self.emit({
+                    "type": "subtask_done",
+                    "subtask_id": sid,
+                    "agent_id": aid,
+                    "status": "error",
+                    "summary": "",
+                    "error": str(e),
+                })
+                return False, f"Follow-up on {sid} ({name}) failed: {e}"
+            except Exception as e:  # noqa: BLE001
+                err = f"{type(e).__name__}: {e}"
+                record["status"] = "error"
+                self.emit({
+                    "type": "subtask_done",
+                    "subtask_id": sid,
+                    "agent_id": aid,
+                    "status": "error",
+                    "summary": "",
+                    "error": err,
+                })
+                return False, f"Follow-up on {sid} ({name}) failed: {err}"
+
+            output_text = sub_run.full_text()
+            record["messages"].append({"role": "assistant", "content": output_text or "(completed with tool calls)"})
+            record["latest_output"] = output_text
+            record["status"] = "done"
+
+            summary = self._summarize(output_text)
+            self.emit({
+                "type": "subtask_done",
+                "subtask_id": sid,
+                "agent_id": aid,
+                "status": "done",
+                "summary": summary,
+                "error": "",
+            })
+
+            body = output_text or "(Completed with no text output.)"
+            if len(body) > SUBTASK_RESULT_LIMIT:
+                body = body[:SUBTASK_RESULT_LIMIT] + f"\n… (truncated, {len(body) - SUBTASK_RESULT_LIMIT} more chars)"
+            return True, f"Follow-up on {sid} answered by {name}:\n\n{body}"
+
+    def _prior_work_for(self, aid: str) -> str:
+        parts: list[str] = []
+        with self._state_lock:
+            for sid in self._subtask_order:
+                st = self._subtasks[sid]
+                if st["agent_id"] == aid and st.get("latest_output"):
+                    snippet = st["latest_output"][:800]
+                    parts.append(f"- {sid} ({st['title']}): {snippet}")
+        return "\n".join(parts)
+
+    def _call_discussion_turn(self, prov: dict, model: str, system: str, prompt: str) -> str:
+        msgs = [{"role": "user", "content": prompt}]
+        if _api_kind(prov) == "anthropic":
+            body = {"model": model, "max_tokens": 2048, "system": system, "messages": msgs}
+            text, _, _, _ = _call_anthropic(prov, body, self.cancelled, on_text_delta=None, allow_stream=True)
+            return text.strip()
+        body = {"model": model, "messages": [{"role": "system", "content": system}] + msgs}
+        text, _, _ = _call_openai(prov, body, self.cancelled, on_text_delta=None, allow_stream=True)
+        return text.strip()
+
+    def _run_open_discussion(self, args: dict) -> tuple[bool, str]:
+        if self.cancelled.is_set():
+            raise Cancelled()
+
+        topic = str(args.get("topic") or "Team Discussion").strip()[:140]
+        raw_parts = args.get("participants")
+        if isinstance(raw_parts, str):
+            raw_parts = [raw_parts]
+        elif not isinstance(raw_parts, list):
+            raw_parts = []
+
+        participants: list[str] = []
+        for item in raw_parts:
+            aid = self._resolve_member_id(str(item), allow_lead=False)
+            if aid and aid != self.lead_id and aid not in participants:
+                participants.append(aid)
+        if not participants:
+            participants = list(self.teammate_ids)
+        if not participants:
+            return False, "No teammates available to join a discussion room."
+
+        opening_message = str(args.get("opening_message") or f"Let's discuss: {topic}").strip()
+        try:
+            rounds = int(args.get("rounds") or 1)
+        except (TypeError, ValueError):
+            rounds = 1
+        rounds = max(1, min(2, rounds))
+
+        with self._state_lock:
+            self._room_seq += 1
+            rid = f"room_{self._room_seq}"
+
+        all_ids = [self.lead_id, *participants]
+        all_names = [self.agent_names[x] for x in all_ids]
+
+        self.emit({"type": "phase", "phase": "discussing", "label": f"Discussion: {topic}"})
+        self.emit({
+            "type": "discussion_open",
+            "room_id": rid,
+            "topic": topic,
+            "lead_id": self.lead_id,
+            "participants": all_ids,
+        })
+        self.emit({
+            "type": "discussion_msg",
+            "room_id": rid,
+            "agent_id": self.lead_id,
+            "role": "lead",
+            "round": 0,
+            "text": opening_message,
+        })
+
+        transcript: list[tuple[str, str, int, str]] = [(self.lead_id, "lead", 0, opening_message)]
+        user_request = self.messages[-1]["content"]
+
+        for r in range(1, rounds + 1):
+            for pid in participants:
+                if self.cancelled.is_set():
+                    raise Cancelled()
+                pname = self.agent_names[pid]
+                prov, model, cfg = self._resolve_agent(pid)
+                if prov is None or not model:
+                    reply = f"(Unable to respond: no provider/model configured for {pname}.)"
+                    self.emit({
+                        "type": "discussion_msg",
+                        "room_id": rid,
+                        "agent_id": pid,
+                        "role": "member",
+                        "round": r,
+                        "text": reply,
+                    })
+                    transcript.append((pid, "member", r, reply))
+                    continue
+
+                self.emit({"type": "discussion_typing", "room_id": rid, "agent_id": pid})
+
+                system = build_discussion_system_prompt(
+                    agent_name=pname,
+                    model=model,
+                    lead_name=self.lead_name,
+                    topic=topic,
+                    participant_names=all_names,
+                    instructions=self._instructions(pid),
+                    prior_work=self._prior_work_for(pid),
+                )
+                room_log = "\n\n".join(
+                    f"[{self.agent_names[a]} ({'Lead' if rl == 'lead' else f'Round {rd}'})]:\n{txt}"
+                    for a, rl, rd, txt in transcript
+                )
+                prompt = (
+                    f"Original user request:\n{user_request}\n\n"
+                    f"Discussion Room — {topic}\n\n"
+                    f"{room_log}\n\n"
+                    f"Round {r} of {rounds}: Share your sharp, concise contribution now."
+                    + identity_reminder(pname, model)
+                )
+
+                try:
+                    reply = call_with_retry(
+                        lambda _sent: self._call_discussion_turn(prov, model, system, prompt), self.cancelled
+                    ) or "(no comment)"
+                except Cancelled:
+                    raise
+                except ProviderError as e:
+                    reply = f"(Could not respond: {e})"
+                except Exception as e:  # noqa: BLE001
+                    reply = f"(Error: {type(e).__name__}: {e})"
+
+                reply = reply[:DISCUSSION_MSG_LIMIT]
+                self.emit({
+                    "type": "discussion_msg",
+                    "room_id": rid,
+                    "agent_id": pid,
+                    "role": "member",
+                    "round": r,
+                    "text": reply,
+                })
+                transcript.append((pid, "member", r, reply))
+
+        self.emit({"type": "discussion_close", "room_id": rid})
+
+        lines = [f"Discussion Room '{topic}' ({rid}) transcript:"]
+        for a, rl, rd, txt in transcript:
+            tag = "Lead" if rl == "lead" else f"Round {rd}"
+            lines.append(f"\n[{self.agent_names[a]} ({tag})]:\n{txt}")
+        return True, "\n".join(lines)
+
+    def _lead_emit(self, event: dict) -> None:
+        kind = event.get("type")
+        if kind in ("tool", "approval", "tool_result", "tool_output"):
+            event = {**event, "type": f"lead_{kind}"}
+        self.emit(event)
+
+    def _execute_lead_workspace_tool(self, call_id: str, name: str, args: dict) -> tuple[bool, str]:
+        run = AgentRun(
+            provider=self.lead_provider, model=self.lead_model, system="", messages=[],
+            enabled_tools=self.lead_abilities, workspace=self.workspace, approval_mode=self.approval_mode,
+            emit=self._lead_emit, cancelled=self.cancelled,
+            actor=self.hub.agents[self.lead_id], hub=self.hub, chain=(self.lead_id,),
+        )
+        return run._execute(call_id, name, args)
+
+    # ---- batch dispatch for Lead tool calls (parallel assign_subtask!) ----
+    def _dispatch_lead_calls(self, parsed_calls: list[dict]) -> list[tuple[str, bool, str]]:
+        """Execute Lead tool calls; parallelizes multiple assign_subtask calls.
+
+        Each item in parsed_calls has keys: idx, id, name, args.
+        Returns list of (call_id, ok, output) in the exact original order.
+        """
+        results: dict[int, tuple[str, bool, str]] = {}
+
+        assign_calls = [c for c in parsed_calls if c["name"] == "assign_subtask"]
+        followup_calls = [c for c in parsed_calls if c["name"] == "follow_up"]
+        discussion_calls = [c for c in parsed_calls if c["name"] == "open_discussion"]
+        own = ("assign_subtask", "follow_up", "open_discussion", "run_plan", agents.MESSAGE_TOOL)
+        other_calls = [c for c in parsed_calls if c["name"] not in own]
+        message_calls = [c for c in parsed_calls if c["name"] == agents.MESSAGE_TOOL]
+        plan_calls = [c for c in parsed_calls if c["name"] == "run_plan"]
+
+        if assign_calls:
+            targets: list[str] = []
+            for c in assign_calls:
+                aid = self._resolve_member_id(str(c["args"].get("agent_id") or ""), allow_lead=not self.teammate_ids)
+                if aid and aid not in targets:
+                    targets.append(aid)
+            if targets:
+                who = ", ".join(f"{self.agent_names[a]}" for a in targets)
+                self.emit({"type": "phase", "phase": "delegating", "label": f"Delegating to {who}…"})
+            else:
+                self.emit({"type": "phase", "phase": "delegating", "label": "Delegating subtasks…"})
+
+            if len(assign_calls) == 1:
+                c = assign_calls[0]
+                ok, out = self._run_assign_subtask(c["args"])
+                results[c["idx"]] = (c["id"], ok, out)
+            else:
+                pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(assign_calls))
+                try:
+                    futs = {pool.submit(self._run_assign_subtask, c["args"]): c for c in assign_calls}
+                    for fut in concurrent.futures.as_completed(futs):
+                        c = futs[fut]
+                        ok, out = fut.result()
+                        results[c["idx"]] = (c["id"], ok, out)
+                except Cancelled:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    raise
+                else:
+                    pool.shutdown(wait=True)
+
+        if followup_calls:
+            self.emit({"type": "phase", "phase": "delegating", "label": f"{self.lead_name} is following up…"})
+            if len(followup_calls) == 1:
+                c = followup_calls[0]
+                ok, out = self._run_follow_up(c["args"])
+                results[c["idx"]] = (c["id"], ok, out)
+            else:
+                pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(followup_calls))
+                try:
+                    futs = {pool.submit(self._run_follow_up, c["args"]): c for c in followup_calls}
+                    for fut in concurrent.futures.as_completed(futs):
+                        c = futs[fut]
+                        ok, out = fut.result()
+                        results[c["idx"]] = (c["id"], ok, out)
+                except Cancelled:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    raise
+                else:
+                    pool.shutdown(wait=True)
+
+        for c in other_calls:
+            ok, out = self._execute_lead_workspace_tool(c["id"], c["name"], c["args"])
+            results[c["idx"]] = (c["id"], ok, out)
+
+        for c in plan_calls:
+            self.emit({"type": "phase", "phase": "delegating", "label": "Working through the plan…"})
+            ok, out = self._run_plan(c["args"])
+            results[c["idx"]] = (c["id"], ok, out)
+
+        if message_calls:  # several chats can go on at once
+            self._in_parallel(
+                lambda c: self._execute_lead_workspace_tool(c["id"], c["name"], c["args"]),
+                [(c, c) for c in message_calls],
+                lambda c, outcome: results.__setitem__(c["idx"], (c["id"], *outcome)),
+            )
+
+        for c in discussion_calls:
+            ok, out = self._run_open_discussion(c["args"])
+            results[c["idx"]] = (c["id"], ok, out)
+
+        return [results[c["idx"]] for c in parsed_calls]
+
+    # ---- fallback when Lead's model doesn't support tool calling ----
+    def _run_fallback_no_tools(self) -> None:
+        subtask_outputs: list[str] = [self.team_work] if self.team_work else []
+        if self.teammate_ids and not self.team_work:
+            who = ", ".join(f"{self.agent_names[a]}" for a in self.teammate_ids)
+            self.emit({"type": "phase", "phase": "delegating", "label": f"Delegating to {who}…"})
+
+            jobs = []
+            for aid in self.teammate_ids:
+                cfg = self.settings["agents"].get(aid) or {}
+                inst = (cfg.get("instructions") or "").strip()
+                if inst:
+                    title = f"Specialist contribution from {self.agent_names[aid]}"
+                    instructions = (
+                        "Address the user's request thoroughly from your specialty perspective, "
+                        "providing concrete findings, code, or recommendations."
+                    )
+                else:
+                    title = f"Analysis from {self.agent_names[aid]}"
+                    instructions = "Provide your best, thorough analysis and solution for the user's request."
+                jobs.append({"agent_id": aid, "title": title, "instructions": instructions})
+
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(jobs)))
+            try:
+                futs = [pool.submit(self._run_assign_subtask, j) for j in jobs]
+                for fut in futs:
+                    _, out = fut.result()
+                    subtask_outputs.append(out)
+            except Cancelled:
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
+            else:
+                pool.shutdown(wait=True)
+
+        if self.cancelled.is_set():
+            raise Cancelled()
+
+        self.emit({
+            "type": "phase",
+            "phase": "synthesizing",
+            "label": f"{self.lead_name} is writing the final answer…",
+        })
+
+        synth_system = build_system_prompt(
+            agent_name=self.lead_name,
+            model=self.lead_model,
+            workspace=str(self.workspace),
+            tool_names=[],
+            instructions=self._instructions(self.lead_id),
+            role="lead",
+            team=[self.agent_names[m] for m in self.member_ids],
+            lead=self.lead_name,
+        )
+        synth_msgs = [dict(m) for m in self.messages]
+        if subtask_outputs:
+            joined = "\n\n---\n\n".join(subtask_outputs)
+            synth_msgs.append({
+                "role": "user",
+                "content": (
+                    f"Your teammates completed their subtasks:\n\n{joined}\n\n"
+                    "Now synthesize the single best final answer directly for the user."
+                ),
+            })
+        synth_msgs = merge_roles(synth_msgs)
+        synth_msgs[-1]["content"] += identity_reminder(self.lead_name, self.lead_model)
+
+        if _api_kind(self.lead_provider) == "anthropic":
+            body = {"model": self.lead_model, "max_tokens": 8192, "system": synth_system, "messages": synth_msgs}
+            text, _, _, did_stream = _call_anthropic(
+                self.lead_provider,
+                body,
+                self.cancelled,
+                on_text_delta=lambda d: self.emit({"type": "final_text_delta", "delta": d}),
+            )
+            if not did_stream and text.strip():
+                self.emit({"type": "final_text", "text": text.strip()})
+        else:
+            body = {"model": self.lead_model, "messages": [{"role": "system", "content": synth_system}] + synth_msgs}
+            text, _, did_stream = _call_openai(
+                self.lead_provider,
+                body,
+                self.cancelled,
+                on_text_delta=lambda d: self.emit({"type": "final_text_delta", "delta": d}),
+            )
+            if not did_stream and text.strip():
+                self.emit({"type": "final_text", "text": text.strip()})
+
+    def _lead_delta(self, sent: list):
+        def delta(piece: str) -> None:
+            sent.append(True)
+            self.emit({"type": "final_text_delta", "delta": piece})
+
+        return delta
+
+    def _lead_thought(self, sent: list):
+        def delta(piece: str) -> None:
+            sent.append(True)
+            self.emit({"type": "lead_reasoning_delta", "delta": piece})
+
+        return delta
+
+    # ---- main Lead entry point ----
+    def run(self) -> None:
+        self.emit({
+            "type": "team_start",
+            "run_id": self.run_id,
+            "lead_id": self.lead_id,
+            "member_ids": self.member_ids,
+            "model": self.lead_model,
+            "provider": self.lead_provider["name"],
+        })
+        if Council.wanted(self):
+            Council(self).run()
+            self.emit({"type": "phase", "phase": "done", "label": "Done"})
+            return
+
+        self.emit({
+            "type": "phase",
+            "phase": "planning",
+            "label": f"{self.lead_name} is planning…",
+        })
+
+        me = self.hub.agents[self.lead_id]
+        peers = self.hub.peers((self.lead_id,))
+        self.lead_abilities = me.abilities(self.workspace_tools, can_message=bool(peers))
+        lead_tools = self._orchestration_tools() + self.lead_abilities
+        system = build_lead_system_prompt(
+            lead_id=self.lead_id,
+            lead_name=self.lead_name,
+            model=self.lead_model,
+            workspace=str(self.workspace),
+            workspace_tool_names=[t["name"] for t in self.lead_abilities],
+            member_ids=self.member_ids,
+            agent_names=self.agent_names,
+            agent_configs=self.settings["agents"],
+            lead_instructions=self._instructions(self.lead_id),
+            roles=self.team["roles"],
+        )
+        system += "\n\n" + me.briefing([t["name"] for t in self.lead_abilities], peers)
+        self.team_work = self._involve_team()
+        lead_msgs = [dict(m) for m in self.messages]
+        if self.team_work:
+            lead_msgs[-1]["content"] += f"\n\n<team-work>\n{self.team_work}\n</team-work>"
+        lead_msgs[-1]["content"] += identity_reminder(self.lead_name, self.lead_model)
+
+        if _api_kind(self.lead_provider) == "anthropic":
+            self._run_lead_anthropic(system, lead_msgs, lead_tools)
+        else:
+            self._run_lead_openai(system, lead_msgs, lead_tools)
+
+        self.emit({"type": "phase", "phase": "done", "label": "Done"})
+
+    def _run_lead_openai(self, system: str, lead_msgs: list[dict], lead_tools: list[dict]) -> None:
+        msgs = [{"role": "system", "content": system}] + lead_msgs
+        schema = tools.openai_schema(lead_tools)
+
+        for step in range(MAX_STEPS):
+            if self.cancelled.is_set():
+                raise Cancelled()
+            body = {"model": self.lead_model, "messages": msgs, "tools": schema}
+            try:
+                content, calls, did_stream = call_with_retry(
+                    lambda sent: _call_openai(
+                        self.lead_provider, body, self.cancelled, on_text_delta=self._lead_delta(sent),
+                        on_reasoning=self._lead_thought(sent),
+                    ),
+                    self.cancelled,
+                    lambda text: self.emit({"type": "notice", "text": text}),
+                )
+            except ProviderError as e:
+                if step == 0 and _looks_like_no_tool_support(e):
+                    self._run_fallback_no_tools()
+                    return
+                raise
+            if self.cancelled.is_set():
+                raise Cancelled()
+
+            if calls:
+                if did_stream:
+                    self.emit({"type": "final_to_note"})
+                elif content.strip():
+                    self.emit({"type": "lead_note", "text": content.strip()})
+
+                msgs.append({"role": "assistant", "content": content or None, "tool_calls": calls})
+                parsed = []
+                for idx, call in enumerate(calls):
+                    fn = call.get("function", {})
+                    try:
+                        args = json.loads(fn.get("arguments") or "{}")
+                        if not isinstance(args, dict):
+                            args = {}
+                    except json.JSONDecodeError:
+                        args = {}
+                    parsed.append({
+                        "idx": idx,
+                        "id": call.get("id") or uuid.uuid4().hex[:12],
+                        "name": fn.get("name", ""),
+                        "args": args,
+                    })
+
+                outcomes = self._dispatch_lead_calls(parsed)
+                for call_id, _, output in outcomes:
+                    msgs.append({"role": "tool", "tool_call_id": call_id, "content": output})
+
+                self.emit({
+                    "type": "phase",
+                    "phase": "synthesizing",
+                    "label": f"{self.lead_name} is writing the final answer…",
+                })
+                continue
+
+            # No tool calls -> final answer complete!
+            if not did_stream and content.strip():
+                self.emit({"type": "final_text", "text": content.strip()})
+            return
+
+        self.emit({"type": "final_text", "text": f"(Stopped after {MAX_STEPS} steps.)"})
+
+    def _run_lead_anthropic(self, system: str, lead_msgs: list[dict], lead_tools: list[dict]) -> None:
+        msgs = [dict(m) for m in lead_msgs]
+        schema = tools.anthropic_schema(lead_tools)
+
+        for step in range(MAX_STEPS):
+            if self.cancelled.is_set():
+                raise Cancelled()
+            body = {"model": self.lead_model, "max_tokens": 8192, "system": system, "messages": msgs, "tools": schema}
+            try:
+                text, blocks, uses, did_stream = call_with_retry(
+                    lambda sent: _call_anthropic(
+                        self.lead_provider, body, self.cancelled, on_text_delta=self._lead_delta(sent)
+                    ),
+                    self.cancelled,
+                    lambda text: self.emit({"type": "notice", "text": text}),
+                )
+            except ProviderError as e:
+                if step == 0 and _looks_like_no_tool_support(e):
+                    self._run_fallback_no_tools()
+                    return
+                raise
+            if self.cancelled.is_set():
+                raise Cancelled()
+
+            if uses:
+                if did_stream:
+                    self.emit({"type": "final_to_note"})
+                elif text.strip():
+                    self.emit({"type": "lead_note", "text": text.strip()})
+
+                msgs.append({"role": "assistant", "content": blocks})
+                parsed = [
+                    {"idx": idx, "id": b["id"], "name": b.get("name", ""), "args": b.get("input") or {}}
+                    for idx, b in enumerate(uses)
+                ]
+                outcomes = self._dispatch_lead_calls(parsed)
+                results = [
+                    {"type": "tool_result", "tool_use_id": call_id, "content": output, "is_error": not ok}
+                    for call_id, ok, output in outcomes
+                ]
+                msgs.append({"role": "user", "content": results})
+
+                self.emit({
+                    "type": "phase",
+                    "phase": "synthesizing",
+                    "label": f"{self.lead_name} is writing the final answer…",
+                })
+                continue
+
+            if not did_stream and text.strip():
+                self.emit({"type": "final_text", "text": text.strip()})
+            return
+
+        self.emit({"type": "final_text", "text": f"(Stopped after {MAX_STEPS} steps.)"})
+
+
+# --------------------------------------------------------------------------- #
+# The council: teammates propose, banter and vote; Elder John decides
+# --------------------------------------------------------------------------- #
+ELDER = "Elder John"
+COUNCIL_LINE = 600  # longest thing a member may say
+
+
+PLAIN_RULE = (
+    "Write the way people talk: short, plain sentences with everyday words. Never use dashes to join clauses. "
+    "No formatting at all: no bold, italics, headings, bullet points, tables or emoji."
+)
+
+
+def plain_style(text: str) -> str:
+    """Take out long dashes and formatting marks, leaving fenced code alone."""
+    pieces = re.split(r"(```.*?```)", str(text), flags=re.S)
+    for i in range(0, len(pieces), 2):
+        piece = re.sub(r"(?<=\d)[ \t]*[\u2012-\u2015][ \t]*(?=\d)", "-", pieces[i])
+        piece = re.sub(r"(?m)^[ \t]*[\u2012-\u2015][ \t]*", "", piece)
+        piece = re.sub(r"[ \t]*(?:[\u2012-\u2015]|(?<=[A-Za-z؀-ۿ]) -{1,2} (?=[A-Za-z؀-ۿ]))[ \t]*", ", ", piece)
+        piece = re.sub(r"(?m)^[ \t]{0,3}(?:#{1,6}[ \t]+|[-*\u2022][ \t]+|>[ \t]?)", "", piece)
+        piece = re.sub(r"\*\*|__|`", "", piece)
+        piece = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"\1", piece)
+        pieces[i] = re.sub(r",[ \t]*(?=[,.!?;:])", "", piece)
+    return "".join(pieces)
+
+
+class PlainStream:
+    """Cleans an answer line by line as it streams in."""
+
+    def __init__(self, say):
+        self.say, self.held, self.code = say, "", False
+
+    def _line(self, line: str) -> str:
+        if line.lstrip().startswith("```"):
+            self.code = not self.code
+            return line
+        return line if self.code else plain_style(line)
+
+    def feed(self, piece: str) -> None:
+        self.held += piece
+        while "\n" in self.held:
+            line, self.held = self.held.split("\n", 1)
+            self.say(self._line(line) + "\n")
+
+    def finish(self) -> None:
+        if self.held:
+            self.say(self._line(self.held))
+            self.held = ""
+
+
+_council_asks: dict[str, dict] = {}
+
+
+def ask_council_user(ask_id: str, cancelled: threading.Event) -> str:
+    """Wait for the user's vote. An empty answer means they passed, or didn't answer in time."""
+    entry = _council_asks.setdefault(ask_id, {"event": threading.Event(), "choice": ""})
+    deadline = time.monotonic() + COUNCIL_VOTE_WAIT
+    try:
+        while time.monotonic() < deadline:
+            if cancelled.is_set():
+                raise Cancelled()
+            if entry["event"].wait(0.2):
+                break
+        return entry["choice"]
+    finally:
+        _council_asks.pop(ask_id, None)
+
+
+def answer_council(ask_id: str, choice: str) -> bool:
+    entry = _council_asks.get(ask_id)
+    if entry is None:
+        return False
+    entry["choice"] = choice[:20]
+    entry["event"].set()
+    return True
+
+
+def _plain_line(text: str, limit: int = COUNCIL_LINE) -> str:
+    text = " ".join(plain_style(str(text or "")).split()).strip().strip('"')
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+SPEECH_LINE = re.compile(r"^\W{0,4}SPEECH\b[ \t]*(?:to[ \t]+)?([^:\n]+?)[ \t]*[:=][ \t]*(.+)$", re.I | re.M)
+REPLY_LINE = re.compile(r"^\W{0,4}(?:REPLY|BANTER)\b[ \t]*(?:to[ \t]+)?([^:\n]*?)[ \t]*[:=][ \t]*(.+)$", re.I | re.M)
+
+
+def read_speech(reply: str) -> tuple[str, str] | None:
+    """A campaign speech: who it is aimed at, and what is said."""
+    found = SPEECH_LINE.search(plain_style(reply))
+    return (found.group(1).strip(), _plain_line(found.group(2), 300)) if found else None
+
+
+def read_vote(reply: str) -> tuple[str, str, int | None, int | None]:
+    """A member's answer in the vote: a reply and who it is for, the idea backed, and who they want as lead."""
+    text = plain_style(reply)
+    found = REPLY_LINE.search(text)
+    target, remark = (found.group(1).strip(), _plain_line(found.group(2), 300)) if found else ("", "")
+    if not remark:
+        first = next((x for x in text.splitlines() if x.strip() and not re.match(r"\W*(VOTE|LEADER)\b", x, re.I)), "")
+        remark = _plain_line(first, 300)
+    vote = re.search(r"VOTE\W{0,6}(\d+)", text, re.I)
+    boss = re.search(r"LEADER\W{0,6}(\d+)", text, re.I)
+    return remark, target, int(vote.group(1)) if vote else None, int(boss.group(1)) if boss else None
+
+
+class Ruling:
+    """Reads Elder John's answer as it streams: a short header, then the answer itself."""
+
+    def __init__(self, decide, say):
+        self.decide, self.say = decide, say  # decide(winner number, overrule?, remark); say(text)
+        self.held, self.decided, self.started = "", False, False
+
+    def feed(self, piece: str) -> None:
+        if self.decided:
+            self._answer(piece)
+            return
+        self.held += piece
+        found = re.search(r"^\W{0,4}ANSWER\W{0,4}?:\**[ \t]*\n?", self.held, re.I | re.M)
+        if found:
+            head, rest = self.held[: found.start()], self.held[found.end():]
+            self._decide(head)
+            self._answer(rest)
+        elif len(self.held) > 1500 or (len(self.held) > 240 and not re.search(r"VERDICT|WINNER|RULING", self.held, re.I)):
+            # he skipped the form: everything is the answer
+            self._decide("")
+            self._answer(self.held)
+
+    def _answer(self, text: str) -> None:
+        if not self.started:
+            text = text.lstrip()
+        if text:
+            self.started = True
+            self.say(text)
+
+    def _decide(self, head: str) -> None:
+        self.decided = True
+        winner = re.search(r"WINNER\W{0,6}(\d+)", head, re.I)
+        remark = re.search(r"RULING\s*\**\s*[:=]\s*\**\s*(.+)", head, re.I)
+        joke = re.search(r"BEST[ _]?JOKE\W{0,6}(\d+)", head, re.I)
+        self.decide(
+            int(winner.group(1)) if winner else None,
+            bool(re.search(r"VERDICT\W{0,6}OVERRULE", head, re.I)),
+            _plain_line(remark.group(1) if remark else "", 300),
+            int(joke.group(1)) if joke else None,
+        )
+
+    def finish(self) -> None:
+        if not self.decided:
+            head = self.held if re.match(r"\W*(VERDICT|WINNER|RULING)", self.held, re.I) else ""
+            self._decide(head)
+            if not head:
+                self._answer(self.held)
+
+
+FORM_LENGTH = 6  # results kept per bot: W won, L lost, O overruled
+MEMORY_LENGTH = 6  # rulings the elder remembers
+
+
+def council_mood(entry) -> tuple[str, str]:
+    """A bot's mood from its recent council results: one word for the page, one line for the bot."""
+    form = str((entry or {}).get("form") or "")[-3:] if isinstance(entry, dict) else ""
+    if not form:
+        return "", ""
+    if form.endswith("O"):
+        return "grumpy", f"{ELDER} overruled you last time and you are still a bit grumpy about it."
+    if form.count("W") >= 2:
+        return "smug", "You have won most of the recent meetings and you are a little smug about it."
+    if len(form) >= 2 and form[-2:] in ("LL", "LO", "OL"):
+        return "salty", "You have lost the last few meetings. You are salty and very hungry to win this one."
+    if form.endswith("W"):
+        return "proud", "You won the last meeting and you feel proud."
+    return "", ""
+
+
+def council_rival(entry, names: dict) -> str:
+    """The colleague a bot has campaigned against most often, if any of them is here."""
+    aimed = (entry or {}).get("aimed") if isinstance(entry, dict) else None
+    if not isinstance(aimed, dict):
+        return ""
+    here = [(int(n or 0), aid) for aid, n in aimed.items() if aid in names and str(n).isdigit()]
+    best = max(here, default=(0, ""))
+    return names[best[1]] if best[0] >= 2 else ""
+
+
+class Council:
+    """One question put to the team. Members look at the project, campaign, reply and vote; the elder rules."""
+
+    def __init__(self, team: "TeamOrchestrator"):
+        self.team = team
+        self.emit, self.cancelled = team.emit, team.cancelled
+        latest = team.messages[-1]["content"]
+        self.question = re.sub(r"^\s*/council\b[:,]?\s*", "", latest, flags=re.I).strip() or "(see the conversation)"
+        self.earlier = "\n".join(f"{m['role']}: {m['content'][:600]}" for m in team.messages[-5:-1])
+        self.names = {name.lower(): aid for aid, name in team.agent_names.items()}
+        self.ideas: dict[str, str] = {}
+        self.chosen = ""
+        self.aimed: list[tuple[str, str]] = []  # who campaigned at whom this meeting
+        with _settings_lock:
+            saved = load_settings()
+        score = saved.get("council_score")
+        self.score = score if isinstance(score, dict) else {}
+        memory = saved.get("council_memory")
+        self.memory = [m for m in memory if isinstance(m, dict)][-MEMORY_LENGTH:] if isinstance(memory, list) else []
+
+    def _temper(self, aid: str) -> str:
+        """What a member brings into the room from earlier meetings."""
+        entry = self.score.get(aid)
+        lines = []
+        mood = council_mood(entry)[1]
+        if mood:
+            lines.append(f"Your mood: {mood} Let it show a little, kindly.")
+        others = {a: n for a, n in self.team.agent_names.items() if a != aid}
+        rival = council_rival(entry, others)
+        if rival:
+            lines.append(f"Your old rival on this council is {rival}. You enjoy beating them.")
+        return ("\n" + " ".join(lines)) if lines else ""
+
+    @staticmethod
+    def wanted(team: "TeamOrchestrator") -> bool:
+        return team.team["style"] == "council" or bool(re.match(r"\s*/council\b", team.messages[-1]["content"], re.I))
+
+    def _system(self, name: str, model: str, part: str, own: str = "") -> str:
+        lines = _identity_block(name, model)
+        if own.strip():
+            lines += ["", "# Instructions from the user", own.strip()]
+        lines += ["", "# The council", part, PLAIN_RULE, "Reply in the user's language.", "", f"Remember: you are {name}."]
+        return "\n".join(lines)
+
+    def _context(self) -> str:
+        earlier = f"Earlier in the conversation:\n{self.earlier}\n\n" if self.earlier else ""
+        return f"{earlier}The question before the council:\n{self.question}"
+
+    def _member_named(self, name) -> str:
+        key = re.sub(r"^to\s+", "", str(name or "").strip(), flags=re.I).strip(" .:!").lower()
+        return self.names.get(key, "")
+
+    def _look(self, aid: str, event: dict) -> None:
+        if event.get("type") != "tool":
+            return
+        args = event.get("args") or {}
+        subject = next((args[k] for k in ("filePath", "pattern", "path", "query", "url", "command") if args.get(k)), "")
+        self.emit({"type": "council_look", "agent_id": aid, "tool": str(event.get("name") or ""),
+                   "subject": " ".join(str(subject).split())[:120]})
+
+    def _member_turn(self, aid: str, system: str, prompt: str, looking: bool = False) -> str:
+        agent = self.team.hub.agents[aid]
+        if looking:
+            mine = agent.abilities([t for t in self.team.workspace_tools if not t["risky"]])
+            if mine:
+                run = AgentRun(
+                    provider=agent.provider, model=agent.model, system=system,
+                    messages=[{"role": "user", "content": prompt}], enabled_tools=mine,
+                    workspace=self.team.workspace, approval_mode="auto",
+                    emit=lambda event: self._look(aid, event), cancelled=self.cancelled, actor=agent,
+                )
+                run.run()
+                return run.full_text()
+        return self.team._call_discussion_turn(agent.provider, agent.model, system, prompt)
+
+    def _round(self, seats: list, prompt_for, part: str, heard, looking: bool = False) -> None:
+        """Everyone speaks at once; `heard(member, reply)` runs as each one finishes."""
+
+        def speak(aid: str) -> str:
+            agent = self.team.hub.agents[aid]
+            system = self._system(agent.name, agent.model, part + self._temper(aid), self.team._instructions(aid))
+            prompt = prompt_for(aid) + identity_reminder(agent.name, agent.model)
+            try:
+                return call_with_retry(lambda _sent: self._member_turn(aid, system, prompt, looking), self.cancelled)
+            except Cancelled:
+                raise
+            except Exception as e:  # noqa: BLE001 - one silent member must not end the council
+                self.emit({"type": "council_silent", "agent_id": aid, "reason": str(e)[:200]})
+                return ""
+
+        self.team._in_parallel(speak, [(aid, aid) for aid in seats], heard)
+
+    def _phase(self, label: str) -> None:
+        self.emit({"type": "phase", "phase": "discussing", "label": label})
+
+    def run(self) -> None:
+        team = self.team
+        seats = [aid for aid in team.member_ids if team.hub.agents[aid].ready]
+        carry = normalize_council(team.settings.get("council"))["carry_out"]
+        moods = {aid: council_mood(self.score.get(aid))[0] for aid in seats}
+        self.emit({"type": "council_open", "members": seats, "moods": {a: m for a, m in moods.items() if m},
+                   "form": {aid: str((self.score.get(aid) or {}).get("form") or "")[-FORM_LENGTH:]
+                            for aid in seats if isinstance(self.score.get(aid), dict)}})
+
+        # ---- ideas: members may read the project and search the web first
+        self._phase("The council is hearing ideas…")
+        said: dict[str, str] = {}
+
+        def pitched(aid: str, reply: str) -> None:
+            line = _plain_line(reply)
+            if line:
+                said[aid] = line
+                self.emit({"type": "council_proposal", "agent_id": aid, "number": seats.index(aid) + 1, "text": line})
+
+        self._round(
+            seats,
+            lambda _aid: (
+                f"{self._context()}\n\nGive your idea in one or two short sentences (30 words at most). "
+                "Read the project or search the web first if the question needs facts. "
+                "Someone who knows nothing about the subject should understand the idea."
+            ),
+            "You sit on a council of the user's bots. Each member pitches one idea. Use your tools to check "
+            "facts when it matters, then pitch the idea clearly and boldly.",
+            pitched,
+            looking=True,
+        )
+        self.ideas = said
+        numbered = {seats.index(aid) + 1: aid for aid in seats if aid in said}
+        table = "\n".join(f"{n}. {team.agent_names[aid]}: {said[aid]}" for n, aid in numbered.items())
+        votes: dict[str, str] = {}
+        nominated: dict[str, str] = {}
+        remarks: list[str] = []
+        news = ""
+
+        if len(numbered) > 1:
+            ids = list(numbered.values())
+
+            # ---- campaign: one speech each, aimed at a named colleague
+            self._phase("The council is campaigning…")
+            aimed: dict[str, list] = {}
+            log: list[str] = []
+
+            def campaigned(aid: str, reply: str) -> None:
+                speech = read_speech(reply)
+                if not speech:
+                    return
+                target_id, text = self._member_named(speech[0]), speech[1]
+                if target_id in ids and target_id != aid:
+                    self.aimed.append((aid, target_id))
+                    aimed.setdefault(target_id, []).append((aid, text))
+                    log.append(f"{team.agent_names[aid]} to {team.agent_names[target_id]}: {text}")
+                    self.emit({"type": "council_speech", "agent_id": aid, "to": target_id, "text": text})
+
+            def campaign_prompt(aid: str) -> str:
+                others = ", ".join(team.agent_names[x] for x in ids if x != aid)
+                return (
+                    f"{self._context()}\n\nThe ideas:\n{table}\n\nYour colleagues: {others}.\n\n"
+                    "Make one short campaign speech to ONE colleague, by name, saying why your idea beats theirs. "
+                    "Answer in exactly this form:\nSPEECH to <their name>: <your speech, 35 words at most>"
+                )
+
+            self._round(
+                ids, campaign_prompt,
+                "You are campaigning on the council. Speak to one named colleague, with one good, plain reason.",
+                campaigned,
+            )
+
+            # ---- replies and votes: answer whoever campaigned at you, then vote
+            self._phase("The council is replying and voting…")
+            options = normalize_council(team.settings.get("council"))
+            lead_line = (
+                f"\nLEADER: the number of whoever should lead the team from now on, or KEEP to stay with {team.lead_name}"
+                if options["coups"] else ""
+            )
+
+            def voted(aid: str, reply: str) -> None:
+                if not reply:
+                    return
+                remark, target, number, boss = read_vote(reply)
+                if remark:
+                    target_id = self._member_named(target) if target else ""
+                    to = team.agent_names[target_id] if target_id else "everyone"
+                    remarks.append(f"{team.agent_names[aid]} to {to}: {remark}")
+                    self.emit({"type": "council_banter", "agent_id": aid, "text": remark, "to": target_id})
+                choice = numbered.get(number)
+                if choice and choice != aid:
+                    votes[aid] = choice
+                    self.emit({"type": "council_vote", "agent_id": aid, "choice": choice})
+                if numbered.get(boss):
+                    nominated[aid] = numbered[boss]
+
+            def vote_prompt(aid: str) -> str:
+                heard = [f"{team.agent_names[who]} said to you: {text}" for who, text in aimed.get(aid, [])]
+                return (
+                    f"{self._context()}\n\nThe ideas:\n{table}\n\n"
+                    f"Campaign speeches so far:\n{chr(10).join(log) or '(none)'}\n\n"
+                    f"{chr(10).join(heard) or 'Nobody campaigned at you.'}\n\n"
+                    f"{ELDER} calls for a vote. Your idea is number {seats.index(aid) + 1}. "
+                    f"{team.lead_name} leads the team now. Vote for the best idea that is not yours. "
+                    "Answer in exactly these lines:\n"
+                    "REPLY to <their name>: a direct reply to someone who campaigned at you, or a playful jab at a "
+                    "colleague (25 words at most)\n"
+                    f"VOTE: the number{lead_line}"
+                )
+
+            self._round(ids, vote_prompt, "Reply directly to a named colleague, then vote. Be warm, quick and specific. No lists.", voted)
+
+            # ---- the user's own vote
+            if options["your_vote"]:
+                self._phase("Waiting for your vote…")
+                ask_id = uuid.uuid4().hex[:12]
+                _council_asks[ask_id] = {"event": threading.Event(), "choice": ""}  # ready before the page hears of it
+                self.emit({"type": "council_your_vote", "ask_id": ask_id})
+                choice = ask_council_user(ask_id, self.cancelled)
+                if choice in numbered.values():
+                    votes["you"] = choice
+                    self.emit({"type": "council_vote", "agent_id": "you", "choice": choice})
+                self.emit({"type": "council_your_vote_closed"})
+            if options["coups"]:
+                news = self._new_lead(seats, nominated)
+
+        self._decide(numbered, table, votes, remarks, news)
+
+        # ---- the winning idea is carried out by the bot that proposed it
+        if self.chosen and carry:
+            idea = self.ideas.get(self.chosen, "")
+            self.emit({"type": "council_carry_out", "agent_id": self.chosen, "idea": idea})
+            team._run_assign_subtask({
+                "agent_id": self.chosen,
+                "title": f"Carry out: {idea[:60]}",
+                "instructions": (
+                    f"The council chose your idea: \"{idea}\". Carry it out now with your tools in {team.workspace}. "
+                    "Work in small steps, check your work, and finish with a brief report of what you did and what "
+                    "you could not do."
+                ),
+            })
+
+    def _new_lead(self, seats: list, nominated: dict) -> str:
+        """More than half the members naming the same other bot makes it the lead."""
+        team = self.team
+        counts = {aid: list(nominated.values()).count(aid) for aid in set(nominated.values())}
+        chosen = next((aid for aid, n in counts.items() if n * 2 > len(seats) and aid != team.lead_id), None)
+        if chosen is None:
+            return ""
+        with _settings_lock:
+            settings = load_settings()
+            if chosen not in settings["agents"]:
+                return ""
+            members = settings["team"]["members"] or list(team.member_ids)
+            settings["team"] = normalize_team({**settings["team"], "members": members, "lead": chosen}, settings["agents"])
+            save_settings(settings)
+        self.emit({"type": "council_new_lead", "agent_id": chosen, "previous": team.lead_id,
+                   "count": counts[chosen], "of": len(seats)})
+        return f"The council has just voted {team.agent_names[chosen]} in as the new team lead, replacing {team.lead_name}."
+
+    def _record(self, seats: list, winner: str, joker: str, losers: list, ruling: str = "") -> dict:
+        """Keep score across meetings: totals, recent form, rivalries, and what the elder ruled."""
+        with _settings_lock:
+            settings = load_settings()
+            score = settings["council_score"] if isinstance(settings["council_score"], dict) else {}
+            for aid, key in [(winner, "wins"), (joker, "jokes"), *[(a, "overruled") for a in losers]]:
+                if aid:
+                    entry = score.setdefault(aid, {})
+                    entry[key] = int(entry.get(key) or 0) + 1
+            for aid in seats:
+                entry = score.setdefault(aid, {})
+                mark = "W" if aid == winner else "O" if aid in losers else "L"
+                entry["form"] = (str(entry.get("form") or "") + mark)[-FORM_LENGTH:]
+            for aid, target in self.aimed:
+                entry = score.setdefault(aid, {})
+                aimed = entry.get("aimed") if isinstance(entry.get("aimed"), dict) else {}
+                aimed[target] = int(aimed.get(target) or 0) + 1
+                entry["aimed"] = aimed
+            settings["council_score"] = score
+            memory = settings.get("council_memory") if isinstance(settings.get("council_memory"), list) else []
+            memory.append({
+                "question": self.question[:160], "winner": self.team.agent_names.get(winner, ""),
+                "idea": self.ideas.get(winner, "")[:160], "ruling": " ".join(str(ruling).split())[:200],
+                "at": int(time.time()),
+            })
+            settings["council_memory"] = memory[-MEMORY_LENGTH:]
+            save_settings(settings)
+        return {
+            aid: {
+                **{k: int((score.get(aid) or {}).get(k) or 0) for k in ("wins", "jokes", "overruled")},
+                "form": str((score.get(aid) or {}).get("form") or ""),
+            }
+            for aid in seats
+        }
+
+    def _decide(self, numbered: dict, table: str, votes: dict, remarks: list, news: str = "") -> None:
+        team = self.team
+        tally = {aid: list(votes.values()).count(aid) for aid in numbered.values()}
+        top = max(tally.values(), default=0)
+        leaders = [aid for aid, count in tally.items() if count == top] if top else []
+        self._phase(f"{ELDER} is ruling…")
+        self.emit({"type": "council_ruling"})
+        count = "\n".join(f"Proposal {n} ({team.agent_names[aid]}): {tally[aid]} vote(s)" for n, aid in numbered.items())
+        if votes.get("you"):
+            theirs = next(n for n, aid in numbered.items() if aid == votes["you"])
+            count += f"\nThe user voted for proposal {theirs}."
+        if news:
+            count += f"\n{news}"
+        past = "\n".join(
+            f"- On \"{m.get('question', '')}\" you sided with {m.get('winner') or 'nobody'}"
+            f"{': ' + m['ruling'] if m.get('ruling') else ''}"
+            for m in self.memory[-3:]
+        )
+        remember = (
+            f"Your last rulings, which you remember well:\n{past}\nYou may mention one of them in your ruling if it fits.\n\n"
+            if past else ""
+        )
+        prompt = (
+            f"{remember}{self._context()}\n\nProposals:\n{table or '(nobody proposed anything)'}\n\n"
+            f"What was said:\n{chr(10).join(remarks) or '(silence)'}\n\nVotes:\n{count or '(no vote was held)'}\n\n"
+            "Give your ruling. You may uphold the vote, or overrule it if the council got it wrong; fix mistakes and add "
+            "anything important they missed. Use exactly this form:\n"
+            "VERDICT: UPHOLD or OVERRULE\nWINNER: the number of the proposal you side with\n"
+            "RULING: one short, dry, funny sentence to the council\n"
+            "BEST_JOKE: the number of the member whose joke you liked most\nANSWER:\n"
+            "the answer for the user in plain short sentences. Start with the decision itself, then why."
+        ) + identity_reminder(ELDER, team.lead_model)
+        system = self._system(
+            ELDER, team.lead_model,
+            f"You are {ELDER}, the elder who presides over this council: old, wise, a little grumpy and very fair. "
+            "Your sense of humour is dry and you like a story about your younger days, kept to a few words. "
+            "Your answers to the user are clear, simple and useful.",
+        )
+
+        def decide(number, overrule: bool, remark: str, joke=None) -> None:
+            winner = numbered.get(number) or (leaders[0] if len(leaders) == 1 else None)
+            self.chosen = winner or ""
+            overruled = bool(leaders) and (winner not in leaders if winner else overrule)
+            joker = numbered.get(joke) or ""
+            score = self._record(list(numbered.values()), winner or "", joker, leaders if overruled else [], remark)
+            self.emit({
+                "type": "council_verdict", "winner": winner or "", "ruling": remark, "overruled": overruled,
+                "tied": len(leaders) > 1, "best_joke": joker, "score": score,
+                "unanimous": len(leaders) == 1 and top == len(votes) and len(votes) > 1,
+            })
+
+        plain = PlainStream(lambda text: self.emit({"type": "final_text_delta", "delta": text}))
+        ruling = Ruling(decide, plain.feed)
+
+        def ask(sent: list):
+            def on_text(piece: str) -> None:
+                sent.append(True)
+                ruling.feed(piece)
+
+            def on_thought(piece: str) -> None:
+                sent.append(True)
+                self.emit({"type": "lead_reasoning_delta", "delta": piece})
+
+            messages = [{"role": "user", "content": prompt}]
+            if _api_kind(team.lead_provider) == "anthropic":
+                body = {"model": team.lead_model, "max_tokens": 8192, "system": system, "messages": messages}
+                text, _, _, streamed = _call_anthropic(team.lead_provider, body, self.cancelled, on_text_delta=on_text)
+            else:
+                body = {"model": team.lead_model, "messages": [{"role": "system", "content": system}, *messages]}
+                text, _, streamed = _call_openai(
+                    team.lead_provider, body, self.cancelled, on_text_delta=on_text, on_reasoning=on_thought)
+            if not streamed and text:
+                ruling.feed(text)
+
+        call_with_retry(ask, self.cancelled, lambda text: self.emit({"type": "notice", "text": text}))
+        ruling.finish()
+        plain.finish()
+
+
+# --------------------------------------------------------------------------- #
+# Chunked NDJSON HTTP/1.1 stream with heartbeat & dead-client detection
+# --------------------------------------------------------------------------- #
+class _NDJSONStream:
+    """Thread-safe HTTP/1.1 chunked NDJSON stream with heartbeat and guaranteed clean EOF."""
+
+    def __init__(self, handler: Handler, run_id: str | None = None, heartbeat_interval: float | None = None):
+        self.handler = handler
+        self.run_id, self.cancelled = register_run(run_id)
+        self.heartbeat_interval = HEARTBEAT_INTERVAL if heartbeat_interval is None else heartbeat_interval
+        self._write_lock = threading.Lock()
+        self._closed = False
+        self._hb_stop = threading.Event()
+        self._hb_thread: threading.Thread | None = None
+        self._started = False
+        self._remove_hb_closer = self.cancelled.add_closer(self._hb_stop.set)
+
+    def start(self) -> None:
+        h = self.handler
+        h.protocol_version = "HTTP/1.1"
+        h.send_response(200)
+        h.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        h.send_header("Cache-Control", "no-store")
+        h.send_header("X-Content-Type-Options", "nosniff")
+        h.send_header("Transfer-Encoding", "chunked")
+        h.send_header("Connection", "close")
+        h.end_headers()
+        h.close_connection = True
+        self._started = True
+
+        self._hb_thread = threading.Thread(target=self._heartbeat_loop, daemon=True)
+        self._hb_thread.start()
+
+    def _write_chunk_locked(self, data: bytes) -> None:
+        self.handler.wfile.write(f"{len(data):X}\r\n".encode("ascii") + data + b"\r\n")
+        self.handler.wfile.flush()
+
+    def _peer_closed(self) -> bool:
+        sock = getattr(self.handler, "connection", None)
+        if sock is None:
+            return False
+        try:
+            readable, _, _ = select.select([sock], [], [], 0)
+            if readable:
+                peek = sock.recv(1, socket.MSG_PEEK)
+                if not peek:
+                    return True
+        except OSError:
+            return True
+        return False
+
+    def _heartbeat_loop(self) -> None:
+        ping = b'{"type":"ping"}\n'
+        poll_step = max(0.05, min(0.5, self.heartbeat_interval))
+        next_ping = time.monotonic() + self.heartbeat_interval
+        while not self._hb_stop.wait(poll_step):
+            if self.cancelled.is_set():
+                return
+            if self._peer_closed():
+                with self._write_lock:
+                    self._closed = True
+                self.cancelled.set()
+                return
+            now = time.monotonic()
+            if now < next_ping:
+                continue
+            next_ping = now + self.heartbeat_interval
+            broken = False
+            with self._write_lock:
+                if self._closed or self.cancelled.is_set():
+                    return
+                try:
+                    self._write_chunk_locked(ping)
+                except OSError:
+                    self._closed = True
+                    broken = True
+            if broken:
+                self.cancelled.set()
+                return
+
+    def emit(self, event: dict) -> None:
+        if self.cancelled.is_set():
+            raise Cancelled()
+        line = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
+        broken = False
+        with self._write_lock:
+            if self._closed or self.cancelled.is_set():
+                raise Cancelled()
+            try:
+                self._write_chunk_locked(line)
+            except OSError:
+                self._closed = True
+                broken = True
+        if broken:
+            self.cancelled.set()
+            raise Cancelled() from None
+
+    def close(self) -> None:
+        # Unregister run and stop heartbeat thread BEFORE writing terminal 0\r\n\r\n
+        # so no ping can follow EOF and no active-run entry lingers when the client sees EOF.
+        unregister_run(self.run_id, self.cancelled)
+        self._hb_stop.set()
+        if self._remove_hb_closer is not None:
+            self._remove_hb_closer()
+            self._remove_hb_closer = None
+        if self._hb_thread is not None and self._hb_thread.is_alive():
+            self._hb_thread.join(timeout=0.5)
+        if self._started:
+            with self._write_lock:
+                if not self._closed:
+                    self._closed = True
+                    try:
+                        self.handler.wfile.write(b"0\r\n\r\n")
+                        self.handler.wfile.flush()
+                    except OSError:
+                        pass
+
+
+# --------------------------------------------------------------------------- #
+# HTTP handler
+# --------------------------------------------------------------------------- #
+class Handler(BaseHTTPRequestHandler):
+    server_version = "PeepBot/1.2"
+
+    def log_message(self, fmt, *args):  # keep the console quiet
+        pass
+
+    # ---- helpers ----
+    def _send_json(self, payload: dict, status: int = 200) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _error(self, message: str, status: int = 400, code: str = "error") -> None:
+        self._send_json({"error": message, "code": code}, status)
+
+    def _read_json(self) -> dict:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if not length or length < 0:
+            return {}
+        if length > MAX_BODY_BYTES:
+            self.close_connection = True
+            return {}
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return {}
+
+    def _resolve_workspace(self, settings: dict, requested_raw) -> Path:
+        workspace = Path(settings["workspace"])
+        requested = str(requested_raw or "").strip()
+        if requested and Path(requested).is_dir() and not tools._is_protected(Path(requested).resolve()):
+            workspace = Path(requested).resolve()
+        if not workspace.is_dir():
+            workspace = DEFAULT_WORKSPACE
+        return workspace
+
+    def _allowed(self) -> bool:
+        """Only this app's own page may talk to the server.
+
+        Without this, any website open in a browser could send requests to
+        127.0.0.1 and have an agent run commands on this computer.
+        """
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        ok = (self.headers.get("Host") or "").lower() in hosts  # blocks DNS rebinding
+        ok = ok and (origin is None or origin.lower() in {f"http://{h}" for h in hosts})
+        if ok and self.command == "POST":
+            # A JSON content type can't be sent cross-site without permission we never give
+            ok = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() == "application/json"
+        if not ok:
+            self._read_json()  # drain the body so the reply arrives cleanly
+            self.close_connection = True
+            self._error("Request blocked.", 403, "forbidden")
+        return ok
+
+    # ---- routes ----
+    def do_GET(self):
+        if not self._allowed():
+            return
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html"):
+            body = INDEX_FILE.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/api/settings":
+            with _settings_lock:
+                self._send_json(public_settings(load_settings()))
+        elif path == "/api/mcp":
+            with _settings_lock:
+                settings = load_settings()
+            MCP.sync(settings["mcp_servers"], settings["workspace"])
+            self._send_json({"mcp": public_connections(settings)})
+        elif path == "/api/schedules":
+            with _settings_lock:
+                settings = load_settings()
+            self._send_json({"schedules": public_schedules(settings)})
+        elif path.startswith("/api/skills/"):
+            return self._get_skill(path.rsplit("/", 1)[-1])
+        elif path == "/api/catalog":
+            self._send_json({"providers": load_catalog()})
+        elif path.startswith("/api/agents/") and path.endswith("/mind"):
+            return self._get_mind(path.split("/")[3])
+        elif path == "/api/tasks":
+            self._send_json({"tasks": load_tasks()})
+        elif path.startswith("/api/files/"):
+            self._send_image(path.rsplit("/", 1)[-1])
+        else:
+            self._error("Not found", 404, "not_found")
+
+    def do_POST(self):
+        if not self._allowed():
+            return
+        path = self.path.split("?", 1)[0]
+        body = self._read_json()
+        routes = {
+            "/api/providers": self._add_provider,
+            "/api/models": self._models,
+            "/api/chat": self._chat,
+            "/api/team/chat": self._team_chat,
+            "/api/cancel": self._cancel,
+            "/api/approve": self._approve,
+            "/api/council/vote": self._council_vote,
+            "/api/pick-folder": self._pick_folder,
+            "/api/files": self._add_image,
+            "/api/agents": self._add_bot,
+            "/api/reset": self._reset_data,
+            "/api/mcp": self._add_connection,
+            "/api/skills": self._add_skill,
+            "/api/skills-folder": self._open_skills_folder,
+            "/api/schedules": self._add_schedule,
+        }
+        handler = routes.get(path)
+        if handler:
+            return handler(body)
+        run_now = re.fullmatch(r"/api/schedules/([0-9a-f]{8})/run", path)
+        if run_now:
+            return self._run_schedule_now(run_now.group(1))
+        self._error("Not found", 404, "not_found")
+
+    def do_PUT(self):
+        if not self._allowed():
+            return
+        path = self.path.split("?", 1)[0]
+        body = self._read_json()
+        if path.startswith("/api/tasks/"):
+            return self._put_task(path.rsplit("/", 1)[-1], body)
+        if path == "/api/agents":
+            return self._update_agents(body)
+        if path.startswith("/api/agents/") and path.endswith("/mind"):
+            return self._change_mind(path.split("/")[3], body)
+        if path == "/api/tools":
+            return self._update_tools(body)
+        if path.startswith("/api/providers/"):
+            return self._change_provider(path.rsplit("/", 1)[-1], body)
+        for prefix, change in (("/api/mcp/", self._change_connection), ("/api/skills/", self._change_skill),
+                               ("/api/schedules/", self._change_schedule)):
+            if path.startswith(prefix):
+                return change(path[len(prefix):], body)
+        if path == "/api/team":
+            return self._update_team(body)
+        self._error("Not found", 404, "not_found")
+
+    def do_DELETE(self):
+        if not self._allowed():
+            return
+        path = self.path.split("?", 1)[0]
+        for prefix, remove in (("/api/mcp/", self._delete_connection), ("/api/skills/", self._delete_skill),
+                               ("/api/schedules/", self._delete_schedule)):
+            if path.startswith(prefix):
+                return remove(path[len(prefix):])
+        if path.startswith("/api/providers/"):
+            return self._delete_provider(path.rsplit("/", 1)[-1])
+        if path.startswith("/api/agents/"):
+            return self._delete_bot(path.rsplit("/", 1)[-1])
+        if path.startswith("/api/tasks/"):
+            task_id = path.rsplit("/", 1)[-1]
+            if not TASK_ID.fullmatch(task_id):
+                return self._error("Unknown task.", 404, "not_found")
+            delete_task(task_id)
+            return self._send_json({"ok": True})
+        self._error("Not found", 404, "not_found")
+
+    # ---- history & images ----
+    def _put_task(self, task_id: str, task: dict) -> None:
+        if not TASK_ID.fullmatch(task_id) or task.get("id") != task_id or not isinstance(task.get("messages"), list):
+            return self._error("That task couldn't be saved.")
+        try:
+            save_task(task)
+        except OSError as e:
+            return self._error(f"Couldn't save chat history ({e}).", 500)
+        self._send_json({"ok": True})
+
+    def _add_image(self, body: dict) -> None:
+        try:
+            image_id = save_image(str(body.get("data") or ""))
+        except (ValueError, OSError) as e:
+            return self._error(str(e))
+        self._send_json({"id": image_id})
+
+    def _send_image(self, image_id: str) -> None:
+        found = read_image(image_id)
+        if found is None:
+            return self._error("Not found", 404, "not_found")
+        media_type, raw = found
+        self.send_response(200)
+        self.send_header("Content-Type", media_type)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _settings_reply(self, settings: dict) -> None:
+        self._send_json(public_settings(settings))
+
+    # ---- outside tool connections ----
+    def _add_connection(self, body: dict) -> None:
+        try:
+            added = mcp_client.servers_from(body)
+        except mcp_client.McpError as e:
+            return self._error(str(e))
+        with _settings_lock:
+            settings = load_settings()
+            names = {s["name"].lower() for s in added}
+            kept = [s for s in settings["mcp_servers"] if s["name"].lower() not in names]  # same name: replaced
+            if len(kept) + len(added) > mcp_client.MAX_SERVERS:
+                return self._error(f"You can have up to {mcp_client.MAX_SERVERS} connections.")
+            settings["mcp_servers"] = kept + added
+            save_settings(settings)
+        MCP.sync(settings["mcp_servers"], settings["workspace"])
+        self._settings_reply(settings)
+
+    def _change_connection(self, sid: str, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            server = next((s for s in settings["mcp_servers"] if s["id"] == sid), None)
+            if server is None:
+                return self._error("Connection not found.", 404, "not_found")
+            if "enabled" in body:
+                server["enabled"] = bool(body["enabled"])
+                save_settings(settings)
+            if "trusted" in body:
+                server["trusted"] = bool(body["trusted"])
+                save_settings(settings)
+        if body.get("reconnect"):
+            MCP.drop(sid)
+        MCP.sync(settings["mcp_servers"], settings["workspace"])
+        self._settings_reply(settings)
+
+    def _delete_connection(self, sid: str) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            settings["mcp_servers"] = [s for s in settings["mcp_servers"] if s["id"] != sid]
+            for bot in settings["agents"].values():
+                bot["off_tools"] = [n for n in bot["off_tools"] if n != f"mcp:{sid}"]
+            save_settings(settings)
+        MCP.drop(sid)
+        self._settings_reply(settings)
+
+    # ---- shared skills ----
+    def _get_skill(self, sid: str) -> None:
+        with _settings_lock:
+            settings = load_settings()
+        skill = shared_library(settings).find(sid)
+        if skill is None:
+            return self._error("Skill not found.", 404, "not_found")
+        self._send_json({k: v for k, v in skill.items() if k != "path"})
+
+    def _add_skill(self, body: dict) -> None:
+        if body.get("file"):
+            stem = Path(str(body.get("filename") or "skill")).stem
+            skill = parse_skill(str(body["file"]), "" if stem.lower() == "skill" else stem)
+        else:
+            skill = body
+        with _settings_lock:
+            settings = load_settings()
+            try:
+                saved = shared_library(settings).save(skill.get("name"), skill.get("description"), skill.get("instructions"))
+            except MindError as e:
+                return self._error(str(e))
+            except OSError as e:
+                return self._error(f"Couldn't save ({e}).", 500)
+            if saved["id"] in settings["skills_off"]:
+                settings["skills_off"].remove(saved["id"])
+                save_settings(settings)
+            self._settings_reply(settings)
+
+    def _change_skill(self, sid: str, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            if shared_library(settings).find(sid) is None:
+                return self._error("Skill not found.", 404, "not_found")
+            off = [s for s in settings["skills_off"] if s != sid]
+            if not body.get("enabled", True):
+                off.append(sid)
+            settings["skills_off"] = off
+            save_settings(settings)
+            self._settings_reply(settings)
+
+    def _delete_skill(self, sid: str) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            try:
+                shared_library(settings).delete(sid)
+            except MindError as e:
+                return self._error(str(e))
+            except OSError as e:
+                return self._error(f"Couldn't delete it ({e}).", 500)
+            self._settings_reply(settings)
+
+    def _open_skills_folder(self, body: dict) -> None:
+        try:
+            SKILLS_DIR.mkdir(parents=True, exist_ok=True)
+            os.startfile(SKILLS_DIR)  # noqa: S606 - a folder of our own, opened because the user asked
+        except (OSError, AttributeError) as e:
+            return self._error(f"Couldn't open the folder ({e}).")
+        self._send_json({"ok": True})
+
+    # ---- scheduled tasks ----
+    def _add_schedule(self, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            if len(settings["schedules"]) >= scheduler.MAX_SCHEDULES:
+                return self._error(f"You can have up to {scheduler.MAX_SCHEDULES} scheduled tasks.")
+            try:
+                entry = scheduler.build(body, settings["agents"])
+            except scheduler.ScheduleError as e:
+                return self._error(str(e))
+            settings["schedules"].append(entry)
+            save_settings(settings)
+            self._settings_reply(settings)
+
+    def _change_schedule(self, sid: str, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            entry = next((e for e in settings["schedules"] if e["id"] == sid), None)
+            if entry is None:
+                return self._error("Scheduled task not found.", 404, "not_found")
+            if "enabled" in body:
+                entry["enabled"] = bool(body["enabled"])
+                if entry["enabled"]:
+                    entry["next_run"] = scheduler.next_after(entry, time.time())
+                    if entry["next_run"] is None:
+                        return self._error("That time has already passed.")
+            save_settings(settings)
+        if body.get("stop"):
+            SCHEDULER.cancel(sid)
+        self._settings_reply(settings)
+
+    def _delete_schedule(self, sid: str) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            settings["schedules"] = [e for e in settings["schedules"] if e["id"] != sid]
+            save_settings(settings)
+        SCHEDULER.cancel(sid)
+        self._settings_reply(settings)
+
+    def _run_schedule_now(self, sid: str) -> None:
+        with _settings_lock:
+            settings = load_settings()
+        if not any(e["id"] == sid for e in settings["schedules"]):
+            return self._error("Scheduled task not found.", 404, "not_found")
+        if not SCHEDULER.launch(sid):
+            return self._error("It is already running.")
+        self._settings_reply(settings)
+
+    # ---- a bot's skills and memory ----
+    def _mind_of(self, aid: str) -> Mind | None:
+        with _settings_lock:
+            known = aid in load_settings()["agents"]
+        if not known:
+            self._error("Bot not found.", 404, "not_found")
+            return None
+        return Mind(MINDS_DIR, aid)
+
+    def _get_mind(self, aid: str) -> None:
+        mind = self._mind_of(aid)
+        if mind:
+            self._send_json(mind.load())
+
+    def _change_mind(self, aid: str, body: dict) -> None:
+        mind = self._mind_of(aid)
+        if mind is None:
+            return
+        action = str(body.get("action") or "")
+        if action not in agents.MIND_TOOLS or action == "use_skill":
+            return self._error("Unknown action.")
+        try:
+            mind.act(action, body, author="you")
+        except MindError as e:
+            return self._error(str(e))
+        except OSError as e:
+            return self._error(f"Couldn't save ({e}).", 500)
+        self._send_json(mind.load())
+
+    # ---- settings actions ----
+    def _add_provider(self, body: dict) -> None:
+        ptype = body.get("type", "")
+        if ptype not in PROVIDER_TYPES:
+            return self._error("Unknown provider type.")
+        spec = PROVIDER_TYPES[ptype]
+        listed = next((c for c in load_catalog() if c["id"] == body.get("catalog")), None)
+        base_url = (body.get("base_url") or (listed or {}).get("base_url") or spec["base_url"]).strip().rstrip("/")
+        api_key = clean_key(body.get("api_key"))
+        if key_problem(api_key):
+            return self._error(key_problem(api_key))
+        if "${" in base_url:
+            return self._error("Replace the ${…} part of the address with your own value.")
+        if listed and not api_key and not re.match(r"https?://(localhost|127\.0\.0\.1)[:/]", base_url + "/"):
+            return self._error("API key is required for this provider.")
+        if not base_url:
+            return self._error("Base URL is required.")
+        if spec["needs_key"] and not api_key:
+            return self._error("API key is required for this provider.")
+
+        provider = {
+            "id": uuid.uuid4().hex[:10],
+            "name": (body.get("name") or spec["label"]).strip()[:40],
+            "type": ptype,
+            "base_url": base_url,
+            "api_key": api_key,
+            "model": (body.get("model") or "").strip(),
+            "catalog": listed["id"] if listed else "",
+        }
+        if api_key and provider["model"]:
+            refused = check_key(provider)
+            if refused:
+                return self._error(refused)
+        with _settings_lock:
+            settings = load_settings()
+            settings["providers"].append(provider)
+            # First provider becomes the default for agents that have none yet
+            for agent in settings["agents"].values():
+                if not agent.get("provider_id"):
+                    agent["provider_id"] = provider["id"]
+            save_settings(settings)
+            self._send_json(public_settings(settings))
+
+    def _change_provider(self, provider_id: str, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            provider = next((p for p in settings["providers"] if p["id"] == provider_id), None)
+            if provider is None:
+                return self._error("Provider not found.", 404, "not_found")
+            if body.get("thinking") not in THINKING:
+                return self._error("Unknown thinking speed.")
+            provider["thinking"] = body["thinking"]
+            _no_effort.clear()
+            save_settings(settings)
+            self._send_json(public_settings(settings))
+
+    def _delete_provider(self, provider_id: str) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            settings["providers"] = [p for p in settings["providers"] if p["id"] != provider_id]
+            settings["backup"] = normalize_backup(settings.get("backup"), settings["providers"])
+            for agent in settings["agents"].values():
+                if agent.get("provider_id") == provider_id:
+                    agent["provider_id"] = None
+            save_settings(settings)
+            self._send_json(public_settings(settings))
+
+    def _add_bot(self, body: dict) -> None:
+        if not " ".join(str(body.get("name") or "").split()):
+            return self._error("Give your bot a name.")
+        with _settings_lock:
+            settings = load_settings()
+            if len(settings["agents"]) >= MAX_BOTS:
+                return self._error(f"You can have up to {MAX_BOTS} bots.")
+            aid = str(settings["next_agent_id"])
+            providers = settings["providers"]
+            settings["agents"][aid] = normalize_bot(
+                aid,
+                {**body, "provider_id": providers[0]["id"] if providers else None, "model": ""},
+            )
+            settings["next_agent_id"] = int(aid) + 1
+            save_settings(settings)
+            self._send_json({**public_settings(settings), "created_id": aid})
+
+    def _delete_bot(self, aid: str) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            if settings["agents"].pop(aid, None) is None:
+                return self._error("Bot not found.", 404, "not_found")
+            Mind(MINDS_DIR, aid).erase()
+            settings["schedules"] = [e for e in settings["schedules"] if e["agent_id"] != aid]
+            save_settings(settings)
+            self._send_json(public_settings(settings))
+
+    def _update_agents(self, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            valid_ids = {p["id"] for p in settings["providers"]}
+            for aid, current in list(settings["agents"].items()):
+                cfg = body.get(aid)
+                if not isinstance(cfg, dict):
+                    continue
+                changed = {**current, **{k: v for k, v in cfg.items() if k in current}}
+                if changed["provider_id"] not in valid_ids:
+                    changed["provider_id"] = None
+                if not " ".join(str(changed["name"] or "").split()):
+                    changed["name"] = current["name"]
+                settings["agents"][aid] = normalize_bot(aid, changed)
+            save_settings(settings)
+            self._send_json(public_settings(settings))
+
+    def _update_team(self, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            current = settings["team"]
+            changed = {**current, **{k: v for k, v in body.items() if k in current}}
+            settings["team"] = normalize_team(changed, settings["agents"])
+            save_settings(settings)
+            self._send_json(public_settings(settings))
+
+    def _update_tools(self, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            if "workspace" in body:
+                ws = Path(str(body["workspace"]).strip().strip('"')).expanduser()
+                if not ws.is_dir():
+                    return self._error("That folder doesn't exist.")
+                ws_str = str(ws.resolve())
+                if tools._is_protected(Path(ws_str)):
+                    return self._error("That folder is protected.")
+                settings["workspace"] = ws_str
+                remember_workspace(settings, ws_str)
+            if body.get("approval_mode") in APPROVAL_MODES:
+                settings["approval_mode"] = body["approval_mode"]
+            if isinstance(body.get("council"), dict):
+                settings["council"] = normalize_council({**normalize_council(settings["council"]), **body["council"]})
+            if isinstance(body.get("backup"), dict):
+                current = normalize_backup(settings.get("backup"), settings["providers"])
+                settings["backup"] = normalize_backup({**current, **body["backup"]}, settings["providers"])
+            if "disabled_tools" in body:
+                settings["disabled_tools"] = [n for n in body["disabled_tools"] if n in tools.TOOLS_BY_NAME]
+            if "search_api_key" in body:
+                key = str(body["search_api_key"] or "").strip()
+                if key and not re.fullmatch(r"[A-Za-z0-9_\-]{16,200}", key):
+                    return self._error("That doesn't look like a search key. Copy the whole key from the search provider.")
+                settings["search_api_key"] = key
+            if "e2b_api_key" in body:
+                key = str(body["e2b_api_key"] or "").strip()
+                if key and not re.fullmatch(r"e2b_[A-Za-z0-9]{10,200}", key):
+                    return self._error("That doesn't look like an E2B API key. They start with e2b_.")
+                settings["e2b_api_key"] = key
+            save_settings(settings)
+            self._send_json(public_settings(settings))
+
+    def _pick_folder(self, body: dict) -> None:
+        """Open the native folder picker: in the app window, or else from a separate process."""
+        import subprocess
+
+        initial = str(body.get("initial") or "")
+        if APP_WINDOW is not None:
+            try:
+                path = pick_folder_in_window(initial)
+            except Exception as e:  # noqa: BLE001 - report it instead of dropping the request
+                return self._error(f"Couldn't open the folder picker ({e}).")
+            if not path:
+                return self._send_json({"cancelled": True})
+            return self._update_tools({"workspace": path})
+        program = [sys.executable] if FROZEN else [sys.executable, str(Path(__file__).resolve())]
+        with tempfile.TemporaryDirectory() as scratch:
+            answer = Path(scratch) / "folder.txt"
+            try:
+                subprocess.run(
+                    [*program, "--pick-folder", initial, str(answer)],
+                    capture_output=True, timeout=600, check=True,
+                )
+                path = answer.read_text(encoding="utf-8").strip()
+            except (OSError, subprocess.SubprocessError) as e:
+                return self._error(f"Couldn't open the folder picker ({e}).")
+        if not path:
+            return self._send_json({"cancelled": True})
+        self._update_tools({"workspace": path})
+
+    def _models(self, body: dict) -> None:
+        provider_id = str(body.get("provider_id") or "").strip()
+        if provider_id:
+            with _settings_lock:
+                settings = load_settings()
+            provider = next((p for p in settings["providers"] if p["id"] == provider_id), None)
+            if provider is None:
+                return self._error("Provider not found.", 404, "not_found")
+        elif "provider_id" in body and not body.get("type") and not body.get("base_url"):
+            return self._error("Provider ID is required.", 400, "invalid_request")
+        else:
+            ptype = body.get("type", "custom")
+            if ptype not in PROVIDER_TYPES:
+                return self._error("Unknown provider type.")
+            provider = {
+                "type": ptype,
+                "base_url": (body.get("base_url") or PROVIDER_TYPES[ptype]["base_url"]).strip(),
+                "api_key": clean_key(body.get("api_key")),
+            }
+            if key_problem(provider["api_key"]):
+                return self._error(key_problem(provider["api_key"]))
+        try:
+            self._send_json({"models": list_models(provider)})
+        except ProviderError as e:
+            self._error(str(e), 502, "provider_error")
+
+    def _reset_data(self, body: dict) -> None:
+        """Erase every bot, chat, key and file the app has saved. Needs an explicit confirmation word."""
+        if body.get("confirm") != "ERASE EVERYTHING":
+            return self._error("Type ERASE EVERYTHING to confirm.")
+        with _settings_lock, _history_lock:
+            with _active_runs_lock:
+                for ev in list(_active_runs.values()):
+                    ev.set()  # stop anything still running first
+            for path in TASKS_DIR.glob("*.json") if TASKS_DIR.exists() else []:
+                path.unlink(missing_ok=True)
+            SCHEDULER.cancel()
+            MCP.close()
+            for folder in (FILES_DIR, MINDS_DIR, SKILLS_DIR):
+                if folder.exists():
+                    shutil.rmtree(folder, ignore_errors=True)
+            SETTINGS_FILE.unlink(missing_ok=True)
+        self._send_json({"ok": True})
+
+    def _cancel(self, body: dict) -> None:
+        ok = cancel_run(str(body.get("run_id") or ""))
+        self._send_json({"ok": ok})
+
+    def _council_vote(self, body: dict) -> None:
+        ok = answer_council(str(body.get("ask_id", "")), str(body.get("choice", "")))
+        self._send_json({"ok": ok})
+
+    def _approve(self, body: dict) -> None:
+        ok = resolve_approval(str(body.get("approval_id", "")), bool(body.get("allow")))
+        self._send_json({"ok": ok})
+
+    # ---- solo chat (streams NDJSON events) ----
+    def _chat(self, body: dict) -> None:
+        agent_id = str(body.get("agent_id", "")).strip()
+        agent_name = str(body.get("agent_name") or "")[:40]
+        role = body.get("role") if body.get("role") in ("solo", "member", "lead") else "solo"
+        team = [str(n)[:40] for n in (body.get("team") or [])]
+        lead = str(body.get("lead") or "")[:40]
+        messages = clean_messages(body.get("messages"))
+        if not messages or messages[-1]["role"] != "user":
+            return self._error("Message is empty.")
+
+        with _settings_lock:
+            settings = load_settings()
+        agent = settings["agents"].get(agent_id)
+        if agent is None:
+            return self._error("That bot no longer exists.", 404, "not_found")
+        agent_name = agent["name"]
+        provider = next((p for p in settings["providers"] if p["id"] == agent.get("provider_id")), None)
+        if provider is None:
+            return self._error("No provider is set for this agent.", 400, "no_provider")
+        model = (agent.get("model") or provider.get("model", "")).strip()
+        if not model:
+            return self._error("No model selected for this agent.", 400, "no_provider")
+
+        workspace = self._resolve_workspace(settings, body.get("workspace"))
+        approval_mode = body.get("approval_mode")
+        if approval_mode not in APPROVAL_MODES:
+            approval_mode = settings["approval_mode"]
+
+        missing: list[str] = []
+        specs = enabled_tool_specs(settings, body, missing)
+
+        # Keep the agent's identity right next to the newest message too
+        messages = merge_roles(messages)
+        messages[-1]["content"] = with_skill(settings, agent_id, messages[-1]["content"])
+        messages[-1]["content"] += identity_reminder(agent_name, model)
+        stream = _NDJSONStream(self, run_id=body.get("run_id"))
+        stream.start()
+
+        stream.cancelled.backup = make_backup(settings, stream.emit)
+        hub = make_hub(
+            settings, list(settings["agents"]), emit=stream.emit, cancelled=stream.cancelled, workspace=workspace,
+            specs=specs, approval_mode=approval_mode, request=messages[-1]["content"],
+            instructions=lambda aid: bot_instructions(settings["agents"].get(aid) or {}),
+        )
+        me = hub.agents[agent_id]
+        peers = hub.peers((agent_id,))
+        enabled_tools = me.abilities(specs, can_message=bool(peers))
+        names = [t["name"] for t in enabled_tools]
+        system = build_system_prompt(
+            agent_name=agent_name,
+            model=model,
+            workspace=str(workspace),
+            tool_names=names,
+            instructions=bot_instructions(agent),
+            role=role,
+            team=team,
+            lead=lead,
+        ) + "\n\n" + me.briefing(names, peers)
+
+        run = AgentRun(
+            provider=provider,
+            model=model,
+            system=system,
+            messages=messages,
+            enabled_tools=enabled_tools,
+            workspace=workspace,
+            approval_mode=approval_mode,
+            emit=stream.emit,
+            cancelled=stream.cancelled,
+            actor=me,
+            hub=hub,
+            chain=(agent_id,),
+        )
+        try:
+            stream.emit({"type": "start", "run_id": stream.run_id, "model": model, "provider": provider["name"]})
+            if missing:
+                stream.emit({"type": "notice", "text": f"Not connected: {', '.join(missing)}."})
+            run.run()
+            stream.emit({"type": "done"})
+        except Cancelled:
+            pass
+        except ProviderError as e:
+            try:
+                stream.emit({"type": "error", "message": str(e), "code": "provider_error"})
+            except Cancelled:
+                pass
+        except Exception as e:  # noqa: BLE001 - report unexpected failures to the page
+            try:
+                stream.emit({"type": "error", "message": f"{type(e).__name__}: {e}", "code": "error"})
+            except Cancelled:
+                pass
+        finally:
+            stream.close()
+
+    # ---- Lead-orchestrated team chat (streams NDJSON events) ----
+    def _team_chat(self, body: dict) -> None:
+        lead_id = str(body.get("lead_id") or "").strip()
+        with _settings_lock:
+            settings = load_settings()
+        bots = settings["agents"]
+        lead_cfg = bots.get(lead_id)
+        if lead_cfg is None:
+            return self._error("Unknown lead bot.")
+
+        raw_members = body.get("member_ids") or []
+        member_ids: list[str] = []
+        for raw_id in raw_members:
+            sid = str(raw_id).strip()
+            if sid in bots and sid not in member_ids:
+                member_ids.append(sid)
+        if lead_id not in member_ids:
+            member_ids.insert(0, lead_id)
+        agent_names = {aid: bots[aid]["name"] for aid in member_ids}
+
+        messages = clean_messages(body.get("messages"))
+        if not messages or messages[-1]["role"] != "user":
+            return self._error("Message is empty.")
+
+        lead_provider = next((p for p in settings["providers"] if p["id"] == lead_cfg.get("provider_id")), None)
+        if lead_provider is None:
+            return self._error(f"No provider is set for lead {agent_names[lead_id]}.", 400, "no_provider")
+        lead_model = (lead_cfg.get("model") or lead_provider.get("model", "")).strip()
+        if not lead_model:
+            return self._error(f"No model selected for lead {agent_names[lead_id]}.", 400, "no_provider")
+
+        workspace = self._resolve_workspace(settings, body.get("workspace"))
+        approval_mode = body.get("approval_mode")
+        if approval_mode not in APPROVAL_MODES:
+            approval_mode = settings["approval_mode"]
+
+        missing: list[str] = []
+        workspace_tools = enabled_tool_specs(settings, body, missing)
+        messages = merge_roles(messages)
+        messages[-1]["content"] = with_skill(settings, lead_id, messages[-1]["content"])
+
+        stream = _NDJSONStream(self, run_id=body.get("run_id"))
+        stream.start()
+
+        stream.cancelled.backup = make_backup(settings, stream.emit)
+        orch = TeamOrchestrator(
+            run_id=stream.run_id,
+            lead_id=lead_id,
+            member_ids=member_ids,
+            agent_names=agent_names,
+            messages=messages,
+            settings=settings,
+            workspace=workspace,
+            approval_mode=approval_mode,
+            workspace_tools=workspace_tools,
+            emit=stream.emit,
+            cancelled=stream.cancelled,
+        )
+        try:
+            if missing:
+                stream.emit({"type": "notice", "text": f"Not connected: {', '.join(missing)}."})
+            orch.run()
+            stream.emit({"type": "done"})
+        except Cancelled:
+            pass
+        except ProviderError as e:
+            try:
+                stream.emit({"type": "error", "message": str(e), "code": "provider_error"})
+            except Cancelled:
+                pass
+        except Exception as e:  # noqa: BLE001
+            try:
+                stream.emit({"type": "error", "message": f"{type(e).__name__}: {e}", "code": "error"})
+            except Cancelled:
+                pass
+        finally:
+            stream.close()
+
+
+# --------------------------------------------------------------------------- #
+# Entry point
+# --------------------------------------------------------------------------- #
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows "reuse address" would let a second copy share the port; refuse instead
+    allow_reuse_address = sys.platform != "win32"
+
+
+def serve() -> ThreadingHTTPServer:
+    return Server((HOST, PORT), Handler)
+
+
+APP_WINDOW = None  # the app's own window, when it has one
+
+
+def pick_folder_in_window(initial: str) -> str:
+    """The folder dialog of the app window itself: it opens at once."""
+    import webview
+
+    kinds = getattr(webview, "FileDialog", None)
+    kind = kinds.FOLDER if kinds else webview.FOLDER_DIALOG
+    chosen = APP_WINDOW.create_file_dialog(kind, directory=initial)
+    if isinstance(chosen, (list, tuple)):
+        chosen = chosen[0] if chosen else ""
+    return str(chosen or "")
+
+
+def pick_folder_dialog(initial: str, answer_file: str) -> None:
+    import tkinter as tk
+    from tkinter import filedialog
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    path = filedialog.askdirectory(title="Choose a project folder", initialdir=initial or None)
+    Path(answer_file).write_text(path or "", encoding="utf-8")
+
+
+def quiet_streams() -> None:
+    """A windowed .exe has no console: send messages to a log file instead of nowhere."""
+    if sys.stdout is None or sys.stderr is None:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        log = open(DATA_DIR / "peepbot.log", "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+
+
+def import_earlier_data() -> bool:
+    """First start of the .exe: bring along the settings and chats of the Python version.
+
+    Only when that version's folder is where the .exe is (or one level up), so a copy
+    given to someone else starts empty.
+    """
+    if not FROZEN or SETTINGS_FILE.exists():
+        return False
+    here = Path(sys.executable).resolve().parent
+    for folder in (here, here.parent):
+        old = folder / "data"
+        if (folder / "app.py").is_file() and (old / "settings.json").is_file():
+            shutil.copytree(old, DATA_DIR, dirs_exist_ok=True, ignore=shutil.ignore_patterns("webview", "*.tmp"))
+            return True
+    return False
+
+
+def wait_in_browser() -> None:
+    """Used when there is no app window: open the browser and stay running."""
+    webbrowser.open(APP_URL)
+    if FROZEN:  # there is no console to close, so offer a way to quit
+        import tkinter as tk
+        from tkinter import messagebox
+
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showinfo("Peep Bot", "Peep Bot is running in your web browser.\n\nPress OK to quit it.")
+        return
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+
+
+def warm_up() -> None:
+    """Connect outside tools in the background, ready for the first message."""
+    with _settings_lock:
+        settings = load_settings()
+    if settings["mcp_servers"]:
+        threading.Thread(target=MCP.sync, args=(settings["mcp_servers"], settings["workspace"]), daemon=True).start()
+
+
+def main() -> None:
+    global APP_WINDOW
+    quiet_streams()
+    try:
+        import_earlier_data()
+    except OSError as e:
+        print(f"Couldn't copy the earlier settings ({e}).")
+    try:
+        server = serve()
+    except OSError:
+        server = None  # port busy: Peep Bot is most likely already running, so just show it
+        print(f"Peep Bot is already running at {APP_URL}")
+    else:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        SCHEDULER.start()  # only the copy that owns the port keeps the clock
+        warm_up()
+        print(f"Peep Bot is running at {APP_URL}  (Ctrl+C to stop)")
+
+    try:
+        try:
+            import webview  # optional: native window
+
+            APP_WINDOW = webview.create_window("Peep Bot", APP_URL, width=1200, height=800, min_size=(720, 520))
+            try:
+                # keep names and theme between launches (private mode would forget them)
+                webview.start(private_mode=False, storage_path=str(DATA_DIR / "webview"))
+            except TypeError:  # older pywebview without these options
+                webview.start()
+        except Exception as e:  # noqa: BLE001 - no pywebview, or no WebView2 on this PC
+            APP_WINDOW = None
+            if not isinstance(e, ImportError):
+                print(f"Couldn't open the app window ({e}); using the browser instead.")
+            if server is None:
+                webbrowser.open(APP_URL)
+            else:
+                wait_in_browser()
+    finally:
+        if server is not None:
+            SCHEDULER.stop()
+            MCP.close()
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    if "--pick-folder" in sys.argv:
+        at = sys.argv.index("--pick-folder")
+        pick_folder_dialog(sys.argv[at + 1], sys.argv[at + 2])
+    elif "--no-window" in sys.argv:
+        srv = serve()
+        SCHEDULER.start()
+        print(f"Peep Bot API running at {APP_URL}")
+        srv.serve_forever()
+    else:
+        main()
