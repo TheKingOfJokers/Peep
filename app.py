@@ -253,6 +253,9 @@ def _default_settings() -> dict:
         "council_memory": [],  # the elder's last rulings
         "relationships": {},  # "a|b" -> {"score": friendly (+) or hostile (-), "example": a recent line}
         "society": society.blank(),  # Peepland: offices, laws, moods, coins, survival, history
+        "ask_rules": {},  # kind of action -> "auto" | "ask" | "never"; empty follows approval_mode
+        "initiative": normalize_initiative({}),  # bots suggesting work on their own
+        "brief": normalize_brief({}),  # the optional morning brief
         "team": normalize_team({}, {}),
     }
 
@@ -334,6 +337,71 @@ def bot_instructions(cfg: dict) -> str:
     return "\n\n".join(p for p in (manner, own, society.laws_for_prompt()) if p)
 
 
+# ---- Ask-before rules: what each kind of action may do without asking ----
+ASK_KINDS = {
+    "look": "Read and search files",
+    "change": "Create or edit files",
+    "run": "Run commands and code",
+    "web": "Search and open web pages",
+    "apps": "Use connected apps (MCP)",
+    "memory": "Save skills and memories",
+    "talk": "Message other bots",
+}
+ASK_MODES = ("auto", "ask", "never")
+ASK_RULES: dict[str, str] = {}
+
+
+def tool_kind(name: str, spec: dict | None) -> str:
+    if spec and spec.get("server"):
+        return "apps"
+    if name in ("read", "list", "glob", "grep"):
+        return "look"
+    if name in ("write", "edit"):
+        return "change"
+    if name in ("shell", "sandbox"):
+        return "run"
+    if name in ("webfetch", "websearch"):
+        return "web"
+    if name in agents.MIND_TOOLS:
+        return "memory"
+    if name == agents.MESSAGE_TOOL:
+        return "talk"
+    return ""
+
+
+def normalize_rules(saved) -> dict:
+    saved = saved if isinstance(saved, dict) else {}
+    return {k: saved[k] for k in ASK_KINDS if saved.get(k) in ASK_MODES}
+
+
+def normalize_initiative(saved) -> dict:
+    saved = saved if isinstance(saved, dict) else {}
+    items = [i for i in (saved.get("items") or []) if isinstance(i, dict) and i.get("title")][-6:]
+    return {"on": saved.get("on") is not False, "at": int(saved.get("at") or 0), "bot": str(saved.get("bot") or ""),
+            "items": items}
+
+
+def normalize_brief(saved) -> dict:
+    saved = saved if isinstance(saved, dict) else {}
+    return {"on": saved.get("on") is True, "date": str(saved.get("date") or ""), "text": str(saved.get("text") or ""),
+            "bot": str(saved.get("bot") or ""), "at": int(saved.get("at") or 0)}
+
+
+def ask_once(provider: dict, model: str, system: str, prompt: str, cancelled, max_tokens: int = 700) -> str:
+    """One plain model call, no tools, nothing streamed to the page."""
+    messages = [{"role": "user", "content": prompt}]
+    try:
+        if _api_kind(provider) == "anthropic":
+            said, _, _, _ = _call_anthropic(provider, {"model": model, "max_tokens": max_tokens, "system": system,
+                                                       "messages": messages}, cancelled)
+        else:
+            said, _, _ = _call_openai(provider, {"model": model, "messages": [{"role": "system", "content": system},
+                                                                               *messages]}, cancelled)
+    except ProviderError:
+        return ""
+    return (said or "").strip()
+
+
 def load_settings() -> dict:
     base = _default_settings()
     if not SETTINGS_FILE.exists():
@@ -350,12 +418,18 @@ def load_settings() -> dict:
     for key in (
         "workspace", "recent_workspaces", "approval_mode", "disabled_tools", "e2b_api_key", "search_api_key",
         "mcp_servers", "skills_off", "schedules", "council", "council_score", "council_memory", "backup", "pc_access", "relationships", "society",
+        "ask_rules", "initiative", "brief",
     ):
         if key in data:
             base[key] = data[key]
     base["team"] = normalize_team(data.get("team"), base["agents"])
     base["society"] = society.normalize(base.get("society"), base["agents"])
     society.remember(base["society"])
+    base["ask_rules"] = normalize_rules(base.get("ask_rules"))
+    ASK_RULES.clear()
+    ASK_RULES.update(base["ask_rules"])
+    base["initiative"] = normalize_initiative(base.get("initiative"))
+    base["brief"] = normalize_brief(base.get("brief"))
     # Older settings files used a single auto-approve switch
     if "approval_mode" not in data and data.get("auto_approve"):
         base["approval_mode"] = "auto"
@@ -428,7 +502,12 @@ def public_settings(settings: dict) -> dict:
         "society": {**society.normalize(settings.get("society"), settings["agents"]),
                     "unrest": society.unrest(society.normalize(settings.get("society"), settings["agents"])),
                     "revolt_ready": society.revolt_ready(society.normalize(settings.get("society"), settings["agents"])),
-                    "prices": society.HAT_PRICES},
+                    "prices": society.HAT_PRICES,
+                    "disasters": {k: {"name": v["name"], "text": v["text"]} for k, v in society.DISASTERS.items()}},
+        "ask_rules": settings["ask_rules"],
+        "ask_kinds": ASK_KINDS,
+        "initiative": settings["initiative"],
+        "brief": settings["brief"],
         "recent_workspaces": [w for w in settings["recent_workspaces"] if Path(w).is_dir()],
         "approval_mode": settings["approval_mode"],
         "search": {"configured": bool(settings["search_api_key"]), "key_hint": key_hint(settings["search_api_key"])},
@@ -1895,6 +1974,17 @@ class AgentRun:
         needs_ok = name != agents.CHECKLIST_TOOL and (
             self.approval_mode == "all" or (self.approval_mode == "changes" and spec and spec["risky"])
         )
+        # the user's ask-before rules win over the general setting
+        rule = ASK_RULES.get(tool_kind(name, spec)) if name != agents.CHECKLIST_TOOL else None
+        if rule == "auto":
+            needs_ok = False
+        elif rule in ("ask", "never"):
+            needs_ok = True
+        if needs_ok and (rule == "never" or self.approval_mode == "unattended"):
+            why = ("Blocked by your rule: never do this." if rule == "never" else
+                   "Needs your OK, and nobody was watching, so it was skipped.")
+            self.emit({"type": "tool_result", "id": call_id, "status": "denied", "output": why})
+            return False, f"{why} Don't retry it; tell the user what you would have done."
         if needs_ok:
             approval_id = uuid.uuid4().hex
             self.emit({"type": "approval", "id": call_id, "approval_id": approval_id})
@@ -2139,7 +2229,7 @@ def run_schedule(sid: str, cancelled: threading.Event) -> None:
         cancelled.backup = make_backup(settings, record.emit)
         hub = make_hub(
             settings, ids, emit=record.emit, cancelled=cancelled, workspace=workspace, specs=specs,
-            approval_mode="auto", request=entry["prompt"],
+            approval_mode="unattended", request=entry["prompt"],
             instructions=lambda i: bot_instructions(settings["agents"].get(i) or {}),
         )
         me = hub.agents[aid]
@@ -2159,7 +2249,7 @@ def run_schedule(sid: str, cancelled: threading.Event) -> None:
         content = with_skill(settings, aid, entry["prompt"]) + identity_reminder(me.name, me.model)
         AgentRun(
             provider=me.provider, model=me.model, system=system, messages=[{"role": "user", "content": content}],
-            enabled_tools=mine, workspace=workspace, approval_mode="auto", emit=record.emit, cancelled=cancelled,
+            enabled_tools=mine, workspace=workspace, approval_mode="unattended", emit=record.emit, cancelled=cancelled,
             actor=me, hub=hub, chain=(aid,),
         ).run()
     except Cancelled:
@@ -4151,6 +4241,9 @@ class Room:
         history = bond_line(self.relations, aid, here)
         if history:
             lines.append(history)
+        past = society.memory_line(aid)
+        if past:
+            lines += ["", past]
         lines += ["", f"Remember: you are {bot.name}."]
         return "\n".join(lines)
 
@@ -4376,6 +4469,65 @@ class Peepland:
             said = ""
         return " ".join(plain_style(said or "").split()).strip()
 
+    def _ask(self, aid: str, prompt: str) -> str:
+        """One line from a bot, in character, without showing up in a chat."""
+        bot = self.room.bots[aid]
+        own = bot_instructions(bot.config).strip()
+        system = "\n".join(_identity_block(bot.name, bot.model) + ([own] if own else []) + [
+            f"You live in Peepland with your fellow bots: {', '.join(self.names[a] for a in self.ids if a != aid)}.",
+            PLAIN_RULE, "Answer in one short sentence."])
+        said = ask_once(bot.provider, bot.model, system, prompt, self.room.cancelled, 200)
+        return " ".join(plain_style(said).split()).strip().strip('"')[:300]
+
+    # ---- gossip: a made-up rumor about a bot, or a secret from the user, passed from bot to bot
+    def gossip(self, kind: str, text: str, start: str, about: str) -> dict:
+        ids, names = self.ids, self.names
+        start = start if start in ids else random.choice(ids)
+        if kind == "rumor":
+            others = [a for a in ids if a != start]
+            about = about if about in others else random.choice(others)
+            original = self._ask(start, f"Make up a silly, harmless rumor about {names[about]}, a fellow bot. It isn't "
+                                        "true, and everyone knows rumors get wild. One short sentence. No @.")
+            original = original or f"I heard {names[about]} talks to the furniture at night."
+            self.emit({"type": "gossip_start", "kind": "rumor", "from": start, "about": about, "text": original})
+        else:
+            about = ""
+            original = " ".join(str(text or "").split())[:300]
+            self.emit({"type": "gossip_start", "kind": "secret", "from": "user", "to": start, "text": original})
+        heard, teller, current, hops = [start], start, original, []
+        what = "a rumor" if kind == "rumor" else "a secret the user told you"
+        for _ in range(min(len(ids) - 1, 4)):
+            left = [a for a in ids if a not in heard]
+            if not left or self.room.cancelled.is_set():
+                break
+            # gossip goes to friends first
+            listener = max(left, key=lambda a: (int((self.room.relations.get(bond_key(teller, a)) or {}).get("score") or 0),
+                                                random.random()))
+            self.emit({"type": "gossip_typing", "from": teller, "to": listener})
+            said = self._ask(teller, f"You heard {what}: \"{current}\". Pass it on to {names[listener]} in one short "
+                                     "sentence, in your own words, the way gossip goes. You may exaggerate a little or get "
+                                     "a detail wrong. No @.")
+            if not said:
+                break
+            hops.append({"from": teller, "to": listener, "text": said})
+            self.emit({"type": "gossip_hop", "from": teller, "to": listener, "text": said})
+            self.room.bond(teller, listener, 1, "shared some gossip")
+            heard.append(listener)
+            teller, current = listener, said
+        if kind == "rumor":
+            society.nudge(self.state, about, discontent=3 + 2 * len(hops))
+            self.room.bond(start, about, -3, "started a rumor about them")
+        entry = {"id": uuid.uuid4().hex[:8], "kind": kind, "about": about, "start": start, "original": original,
+                 "hops": hops, "at": int(time.time())}
+        self.state["gossip"] = [*self.state["gossip"], entry][-society.GOSSIP_LIMIT:]
+        final = hops[-1]["text"] if hops else original
+        if kind == "rumor":
+            society.log(self.state, "gossip", f"A rumor about {names[about]} went around: \"{final}\"", heard)
+        else:
+            society.log(self.state, "gossip", f"Your secret went through {len(heard)} bots and came out as: \"{final}\"", heard)
+        self.emit({"type": "gossip_done", "gossip": entry})
+        return entry
+
     # ---- elections
     def election(self) -> None:
         self.emit({"type": "room_start", "members": self.ids})
@@ -4517,21 +4669,28 @@ class Peepland:
         tally = {aid: list(votes.values()).count(aid) for aid in alive}
         if user_vote in tally:
             tally[user_vote] += 2  # the user's vote counts double
+        season = int(game.get("season") or self.state.get("season") or 1)
         for voter, target in votes.items():
             game["energy"][target] = max(0, int(game["energy"].get(target, 100)) - 20)
             score = int((self.room.relations.get(bond_key(voter, target)) or {}).get("score") or 0)
             if score >= 4:
                 self.room.bond(voter, target, -8, "voted them out of the survival game")
                 society.log(self.state, "betrayal", f"{self.names[voter]} betrayed {self.names[target]}.", [voter, target])
+                society.remember_game(self.state, target, f"Season {season}: your friend {self.names[voter]} voted against you.")
+                society.remember_game(self.state, voter, f"Season {season}: you voted against your friend {self.names[target]}.")
         out = sorted(alive, key=lambda a: (-tally.get(a, 0), int(game["energy"].get(a, 100))))[0]
         game["alive"] = [a for a in alive if a != out]
         game["bench"] = [*game.get("bench", []), out]
         society.nudge(self.state, out, discontent=10)
+        against = [self.names[v] for v, t in votes.items() if t == out and v in self.names]
+        society.remember_game(self.state, out, f"Season {season}: voted out in round {game['round']}" +
+                              (f" by {', '.join(against)}." if against else "."))
         text = f"{self.names.get(out, 'Someone')} was voted out in round {game['round']}."
         if len(game["alive"]) == 1 or game["round"] >= game["rounds"]:
             winner = max(game["alive"], key=lambda a: int(game["energy"].get(a, 100)))
             society.nudge(self.state, winner, discontent=-30, coins=50, wins=1)
-            text += f" {self.names.get(winner, 'Someone')} wins the survival game \"{game['theme']}\"!"
+            society.remember_game(self.state, winner, f"Season {season}: you won \"{game['theme']}\".")
+            text += f" {self.names.get(winner, 'Someone')} wins season {season} of the survival game \"{game['theme']}\"!"
             society.log(self.state, "survival", text, [winner])
             self.state["survival"] = None
         else:
@@ -4797,6 +4956,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/team/chat": self._team_chat,
             "/api/room/chat": self._room_chat,
             "/api/society/run": self._society_run,
+            "/api/initiative": self._initiative,
+            "/api/brief": self._brief,
             "/api/cancel": self._cancel,
             "/api/approve": self._approve,
             "/api/council/vote": self._council_vote,
@@ -5213,6 +5374,8 @@ class Handler(BaseHTTPRequestHandler):
                 settings["council"] = normalize_council({**normalize_council(settings["council"]), **body["council"]})
             if "pc_access" in body:
                 settings["pc_access"] = body["pc_access"] is True
+            if isinstance(body.get("ask_rules"), dict):
+                settings["ask_rules"] = normalize_rules(body["ask_rules"])
             if isinstance(body.get("backup"), dict):
                 current = normalize_backup(settings.get("backup"), settings["providers"])
                 settings["backup"] = normalize_backup({**current, **body["backup"]}, settings["providers"])
@@ -5411,6 +5574,114 @@ class Handler(BaseHTTPRequestHandler):
             stream.close()
 
     # ---- Peepland ----
+    # ---- Bots that take initiative, and the morning brief ----
+    def _proactive_bot(self, settings: dict):
+        """The bot that speaks up: the Leader, then the team lead, then any bot with a model."""
+        order = [settings["society"]["offices"].get("leader") if settings["society"]["on"] else "",
+                 settings["team"].get("lead"), *settings["agents"]]
+        room = Room(settings, [a for a in dict.fromkeys(order) if a and a in settings["agents"]], [], lambda e: None, CancelEvent())
+        return (room.bots[room.ids[0]], room.ids[0]) if room.ids else (None, "")
+
+    def _recent_chats(self, limit: int = 10) -> list[str]:
+        lines = []
+        for task in sorted(load_tasks(), key=lambda t: -int(t.get("updatedAt") or 0))[:limit]:
+            asked = next((str(m.get("text") or m.get("content") or "") for m in reversed(task.get("messages") or [])
+                          if m.get("role") == "user"), "")
+            when = time.strftime("%b %d", time.localtime(int(task.get("updatedAt") or 0) / 1000))
+            lines.append(f"{when} - {str(task.get('title') or 'Untitled')[:80]}: {' '.join(asked.split())[:200]}")
+        return lines
+
+    def _initiative(self, body: dict) -> None:
+        action = body.get("action") or "get"
+        with _settings_lock:
+            settings = load_settings()
+            ini = settings["initiative"]
+            if "on" in body:
+                ini["on"] = body["on"] is True
+            item = next((i for i in ini["items"] if i.get("id") == body.get("id")), None)
+            if item and action in ("skip", "done"):
+                item["status"] = action
+            if "on" in body or item:
+                save_settings(settings)
+        if action != "scan":
+            return self._send_json({"initiative": ini})
+        if not ini["on"] and not body.get("force"):
+            return self._error("Switch on bot ideas first.")
+        if not body.get("force") and time.time() - ini["at"] < 6 * 3600:
+            return self._send_json({"initiative": ini})
+        bot, aid = self._proactive_bot(settings)
+        if bot is None:
+            return self._error("No bot has a model yet.")
+        chats = self._recent_chats() or ["(no chats yet)"]
+        jobs = [f"{e.get('name')}: last {e.get('last_status') or 'not run yet'}" for e in settings["schedules"]]
+        prompt = ("You are a proactive teammate. Look at what the user has been doing lately and suggest up to three "
+                  "concrete things you could do for them right now, the way a good colleague offers to pick up work. "
+                  "Each must be useful, specific and safe, never a purchase or a message to someone else.\n"
+                  "Write each on its own line exactly like:\nIDEA: <short title> | <why, one sentence> | <the exact "
+                  "request you would work on, written as the user asking you>\nIf nothing is worth doing, write NONE.\n\n"
+                  "Recent chats:\n- " + "\n- ".join(chats) + ("\n\nScheduled jobs:\n- " + "\n- ".join(jobs) if jobs else ""))
+        system = "\n".join(_identity_block(bot.name, bot.model) + [bot_instructions(bot.config), PLAIN_RULE])
+        said = ask_once(bot.provider, bot.model, system, prompt, CancelEvent(), 800)
+        if not said:
+            return self._error("The bot didn't answer. Try again in a moment.")
+        found = []
+        for line in said.splitlines():
+            m = re.match(r"\W*IDEA:\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+)", line.strip(), re.I)
+            if m:
+                found.append({"id": uuid.uuid4().hex[:8], "title": m.group(1)[:80], "why": m.group(2)[:200],
+                              "prompt": m.group(3)[:600], "bot": aid, "status": "new", "at": int(time.time())})
+        with _settings_lock:
+            settings = load_settings()
+            ini = settings["initiative"]
+            ini.update(at=int(time.time()), bot=aid, items=[*[i for i in ini["items"] if i.get("status") == "new"], *found][-6:])
+            save_settings(settings)
+        self._send_json({"initiative": ini, "found": len(found)})
+
+    def _brief(self, body: dict) -> None:
+        with _settings_lock:
+            settings = load_settings()
+            brief = settings["brief"]
+            if "on" in body:
+                brief["on"] = body["on"] is True
+                save_settings(settings)
+        if body.get("action") != "make":
+            return self._send_json({"brief": brief})
+        today = time.strftime("%Y-%m-%d")
+        if not brief["on"] and not body.get("force"):
+            return self._send_json({"brief": brief})
+        if brief["date"] == today and brief["text"] and not body.get("force"):
+            return self._send_json({"brief": brief})
+        bot, aid = self._proactive_bot(settings)
+        if bot is None:
+            return self._error("No bot has a model yet.")
+        since = max(brief["at"], time.time() - 36 * 3600)
+        away = [f"{e.get('name')}: {e.get('last_status')}" + (f" ({e.get('last_error')})" if e.get("last_error") else "")
+                for e in settings["schedules"] if int(e.get("last_run") or 0) > since]
+        waiting = [f"Idea: {i['title']}" for i in settings["initiative"]["items"] if i.get("status") == "new"]
+        waiting += [f"Unread report: {t.get('title')}" for t in load_tasks() if t.get("unread") and t.get("scheduled")][:3]
+        land = []
+        s = settings["society"]
+        if s["on"]:
+            land = [h["text"] for h in s["history"] if int(h.get("at") or 0) > since][-6:]
+            if s.get("disaster"):
+                land.insert(0, society.DISASTERS[s["disaster"]["kind"]]["text"])
+        facts = ("While you were away:\n- " + ("\n- ".join(away) or "nothing ran") +
+                 "\nWaiting on you:\n- " + ("\n- ".join(waiting) or "nothing") +
+                 ("\nIn Peepland:\n- " + ("\n- ".join(land) or "a quiet night") if s["on"] else ""))
+        prompt = (f"Write the user's morning brief, as {bot.name}. First line: a short, warm greeting with a bit of "
+                  "personality. Then up to three short sections, each a heading line followed by one to three lines "
+                  "starting with '- ': 'While you were away', 'Waiting on you', 'In Peepland'. Leave out a section "
+                  "with nothing in it. Use only these facts, under 110 words:\n" + facts)
+        system = "\n".join(_identity_block(bot.name, bot.model) + [bot_instructions(bot.config), PLAIN_RULE])
+        said = ask_once(bot.provider, bot.model, system, prompt, CancelEvent(), 600)
+        if not said:
+            return self._error("The bot didn't answer. Try again in a moment.")
+        with _settings_lock:
+            settings = load_settings()
+            settings["brief"].update(date=today, text=said[:2000], bot=aid, at=int(time.time()))
+            save_settings(settings)
+        self._send_json({"brief": settings["brief"]})
+
     def _society_members(self, settings: dict, asked) -> list[str]:
         bots = settings["agents"]
         picked = [str(a) for a in (asked or []) if str(a) in bots]
@@ -5449,11 +5720,18 @@ class Handler(BaseHTTPRequestHandler):
                 ids = self._society_members(settings, body["survival"].get("members"))
                 rounds = body["survival"].get("rounds") if body["survival"].get("rounds") in society.SURVIVAL_ROUNDS else 4
                 theme = " ".join(str(body["survival"].get("theme") or "").split())[:120] or "Survive a week on a desert island"
+                state["season"] = int(state.get("season") or 0) + 1
                 state["survival"] = {"theme": theme, "rounds": min(rounds, max(1, len(ids) - 1)), "round": 0, "alive": ids,
-                                     "bench": [], "energy": {a: 100 for a in ids}}
-                society.log(state, "survival", f"A survival game began: \"{theme}\".", ids)
+                                     "bench": [], "energy": {a: 100 for a in ids}, "season": state["season"]}
+                society.log(state, "survival", f"Season {state['season']} of the survival game began: \"{theme}\".", ids)
             if body.get("survival_stop"):
                 state["survival"] = None
+            if body.get("disaster") == "end":
+                society.end_disaster(state)
+            elif state["on"] and (body.get("disaster") in society.DISASTERS or body.get("disaster") == "random"):
+                society.start_disaster(state, str(body["disaster"]))
+            if body.get("forget_memories"):
+                state["memories"] = {}
             settings["society"] = state
             save_settings(settings)
             society.remember(state)
@@ -5466,8 +5744,16 @@ class Handler(BaseHTTPRequestHandler):
         action = body.get("action")
         if not state["on"]:
             return self._error("Switch on Peepland in Settings first.")
-        if action not in ("election", "law", "revolt", "survival", "survival_vote", "times"):
+        if action not in ("election", "law", "revolt", "survival", "survival_vote", "times", "gossip", "tick"):
             return self._error("Unknown action.")
+        if action == "tick":
+            # cheap, no model: now and then something happens to Peepland on its own
+            with _settings_lock:
+                fresh = load_settings()
+                if society.maybe_disaster(fresh["society"]):
+                    save_settings(fresh)
+                    society.remember(fresh["society"])
+            return self._send_json({"society": public_settings(load_settings())["society"]})
         if action == "survival_vote":
             land = Peepland(settings, list((state.get("survival") or {}).get("alive") or settings["agents"]), [], lambda e: None, CancelEvent())
             land.state = state
@@ -5518,6 +5804,11 @@ class Handler(BaseHTTPRequestHandler):
                 land.revolt()
             elif action == "survival":
                 land.survival_round()
+            elif action == "gossip":
+                kind = "secret" if body.get("kind") == "secret" else "rumor"
+                if kind == "secret" and not str(body.get("text") or "").strip():
+                    raise ProviderError("Write the secret first.")
+                land.gossip(kind, str(body.get("text") or ""), str(body.get("start") or ""), str(body.get("about") or ""))
             land.save()
             stream.emit({"type": "society", "society": public_settings(load_settings())["society"]})
             stream.emit({"type": "done"})

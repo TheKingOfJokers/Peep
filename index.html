@@ -1847,6 +1847,113 @@
         transition-property: opacity, color, background-color, border-color, visibility !important; transition-delay: 0ms !important;
       }
     }
+
+    /* ---------- Peepland town ---------- */
+    .town-row .town-icon { color: var(--ink-2); }
+    .town-backdrop { padding: 18px; }
+    .town { width: 100%; max-width: 1040px; height: min(820px, 100%); display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border: 1px solid var(--line-2); border-radius: 22px; box-shadow: var(--pop); transform: translateY(14px) scale(0.97); transition: transform var(--t-fast) var(--ease-out); }
+    .town-backdrop.open .town { transform: none; transition: transform var(--t-slow) var(--spring); }
+    .town-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px 22px; }
+    .town-title { font-size: 17px; font-weight: 650; }
+    .town-weather { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .town-weather.bad { color: var(--warn); }
+    .town-space { flex: 1; }
+    .town-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 20px; }
+    .town-scene { position: relative; height: 270px; overflow: hidden; border-radius: 16px; background: #bfe3ff; isolation: isolate; }
+    .town-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .t-sky { fill: #bfe3ff; transition: fill .8s ease; } .t-sun { fill: #ffd34d; transition: fill .8s ease, transform .8s ease; transform-origin: 680px 58px; }
+    .t-hill2 { fill: #9ed39a; } .t-hill1 { fill: #7cc47f; } .t-ground { fill: #6db86f; } .t-road { fill: #d9c9a3; }
+    .t-house rect { fill: #f6efe3; } .t-house .t-roof { fill: #e0705a; } .t-house.h2 .t-roof { fill: #6c8fd6; } .t-house.h3 .t-roof { fill: #c98ad8; }
+    .t-hall rect { fill: #fff8ea; } .t-hall .t-roof { fill: #8a8f98; } .t-col { fill: #e9dfcc !important; }
+    .t-door { fill: #9b6b45 !important; } .t-win { fill: #8fc6f0 !important; }
+    .t-tree circle { fill: #4f9e57; } .t-trunk { fill: #8b5e3c; }
+    .town-scene.night .t-sky { fill: #2a3558; } .town-scene.night .t-sun { fill: #f1f1e6; transform: scale(.75); }
+    .town-scene.night .t-win { fill: #ffd76a !important; }
+    .town-scene.d-storm .t-sky { fill: #6f7c8c; } .town-scene.d-storm .t-sun { fill: #6f7c8c; }
+    .town-scene.d-heatwave .t-sky { fill: #ffc27a; } .town-scene.d-heatwave .t-sun { fill: #ff8a3d; transform: scale(1.5); }
+    .town-scene.d-heatwave .t-ground, .town-scene.d-blight .t-ground { fill: #c2b36a; }
+    .town-scene.d-blight .t-hill1, .town-scene.d-blight .t-hill2, .town-scene.d-blight .t-tree circle { fill: #a8a06a; }
+    .town-scene.d-blackout .t-sky { fill: #1d2233; } .town-scene.d-blackout .t-win { fill: #3a3f4f !important; }
+    .town-rain, .town-bunting, .town-dark { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s ease; }
+    .town-rain { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M30 0 22 16M12 20 4 36' stroke='%23e9f2ff' stroke-width='2' stroke-linecap='round' opacity='.8'/%3E%3C/svg%3E"); animation: rainFall .5s linear infinite; }
+    @keyframes rainFall { to { background-position: -16px 40px; } }
+    .d-storm .town-rain { opacity: 1; }
+    .town-dark { background: rgb(10 14 30 / .45); }
+    .d-blackout .town-dark { opacity: 1; }
+    .town-bunting { inset: 0 0 auto 0; height: 34px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='34'%3E%3Cpath d='M0 4 Q30 14 60 4' stroke='%23666' fill='none'/%3E%3Cpath d='M6 6 16 26 24 9z' fill='%23ec4899'/%3E%3Cpath d='M28 10 36 28 44 9z' fill='%23ffd34d'/%3E%3Cpath d='M46 8 54 24 58 5z' fill='%233b82f6'/%3E%3C/svg%3E"); background-repeat: repeat-x; }
+    .d-festival .town-bunting { opacity: 1; }
+    .town-sign { position: absolute; left: 50%; top: 14px; transform: translateX(-50%) rotate(-2deg); padding: 6px 12px; border-radius: 6px; background: #fffdf5; color: #1d1d1f; font-size: 12.5px; font-weight: 800; letter-spacing: .02em; border: 2px solid #1d1d1f; z-index: 3; }
+    .town-sign[hidden] { display: none; }
+    .town-you { position: absolute; left: 14px; top: 40%; padding: 4px 10px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 700; z-index: 4; }
+    .town-you[hidden] { display: none; }
+    .town-walkers { position: absolute; inset: 0; z-index: 2; }
+    .walker { position: absolute; transform: translate(-50%, -100%); transition: left 2.6s var(--ease-in-out), top 2.6s var(--ease-in-out); display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+    .walker.quick { transition-duration: 1.1s; }
+    .walker .bot { width: 48px; height: 48px; }
+    .walker-name { margin-top: -2px; padding: 1px 7px; border-radius: 8px; background: rgb(255 255 255 / .85); color: #1d1d1f; font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .walker-crown { position: absolute; top: -10px; color: #e8a317; }
+    .town-bubble { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 220px; padding: 7px 10px; border-radius: 12px; background: #fff; color: #1d1d1f; border: 1px solid #e3e3e3; font-size: 12px; line-height: 1.35; text-align: start; z-index: 5; animation: popIn .32s var(--spring) both; }
+    .town-bubble.secret { background: #1d1d1f; color: #fff; border-color: #1d1d1f; }
+    .town-bubble.fading { opacity: 0; transition: opacity .5s ease; }
+    .town-note { position: absolute; width: 16px; height: 12px; border-radius: 3px; background: #fff; border: 2px solid #e8743b; z-index: 6; transform: translate(-50%, -50%); transition: left .9s var(--ease-in-out), top .9s var(--ease-in-out); pointer-events: none; }
+    .town-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .town-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); min-width: 0; }
+    .town-card.wide { grid-column: 1 / -1; }
+    .town-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .town-card.off > :not(.town-card-head):not(small) { opacity: .45; pointer-events: none; }
+    .town-card .room-btn.primary, .brief-pop .room-btn.primary { background: var(--ink); color: var(--bg); }
+    .idea-list, .gossip-log, .memory-list { display: flex; flex-direction: column; gap: 8px; }
+    .idea { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: 10px; border-radius: 12px; background: var(--soft); }
+    .idea .bot { width: 28px; height: 28px; grid-row: span 3; }
+    .idea b { font-size: 13.5px; } .idea small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+    .idea-actions { display: flex; gap: 6px; }
+    .idea-actions .room-btn { height: 30px; }
+    .brief-text { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.45; }
+    .brief-text .brief-head { margin-top: 6px; font-weight: 650; }
+    .brief-text .brief-hi { font-size: 15px; font-weight: 600; }
+    .gossip-forms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .gossip-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--soft); }
+    .gossip-form label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--muted); }
+    .town select, .town input[type=text] { height: 32px; min-width: 0; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; }
+    .gossip-form input[type=text] { width: 100%; }
+    .gossip-form .room-btn { align-self: flex-start; }
+    .gossip-entry { padding: 10px 12px; border-radius: 12px; background: var(--soft); display: flex; flex-direction: column; gap: 6px; }
+    .gossip-entry > b { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+    .gossip-step { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; font-size: 13px; line-height: 1.4; }
+    .gossip-step .who { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-weight: 650; font-size: 12px; }
+    .gossip-step .who .bot { width: 18px; height: 18px; }
+    .gossip-arrow { margin: 0 4px; color: var(--muted); font-weight: 500; }
+    [dir="rtl"] .gossip-arrow { display: inline-block; transform: scaleX(-1); }
+    .gossip-step.last span:last-child { font-weight: 600; }
+    .disaster-now { padding: 12px; border-radius: 12px; background: var(--soft); font-size: 13px; line-height: 1.45; }
+    .disaster-now b { display: block; font-size: 14px; }
+    .disaster-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .memory-bot { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+    .memory-bot .bot { width: 26px; height: 26px; grid-row: span 9; }
+    .memory-bot b { font-size: 13px; } .memory-bot span { font-size: 12.5px; color: var(--ink-2); }
+    .ask-rules { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+    .ask-rule { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+    .rule-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-panel); background: var(--selected); }
+    .rule-seg button { height: 26px; padding: 0 10px; border: none; border-radius: var(--r-control); background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 550; cursor: pointer; }
+    .rule-seg button.active { background: var(--card); color: var(--ink); }
+    .rule-seg button.active[data-v="never"] { color: var(--danger); }
+    .rules-help { line-height: 1.45; }
+    .brief-backdrop { z-index: 140; }
+    .brief-pop { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 22px; background: var(--bg); border: 1px solid var(--line-2); box-shadow: var(--pop); transform: translateY(14px) scale(.96); transition: transform var(--t-fast) var(--ease-out); }
+    .brief-backdrop.open .brief-pop { transform: none; transition: transform var(--t-slow) var(--spring); }
+    .brief-pop-face { display: flex; justify-content: center; }
+    .brief-pop-face .bot { width: 64px; height: 64px; }
+    .brief-pop-title { text-align: center; font-size: 17px; }
+    .brief-pop-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+    @media (max-width: 760px) {
+      .town-grid, .gossip-forms { grid-template-columns: 1fr; }
+      .town-scene { height: 220px; }
+      .walker .bot { width: 38px; height: 38px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .walker, .town-note { transition: none; }
+      .town-rain { animation: none; }
+    }
   </style>
 </head>
 <body class="booting loading">
@@ -1879,6 +1986,11 @@
       </button>
       <div class="bot-list" id="botList" role="list"></div>
 
+      <button type="button" class="mentions-row town-row" id="townRow">
+        <span class="mentions-at town-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg></span>
+        <span class="mentions-label">Peepland</span>
+        <span class="mentions-badge" id="townBadge"></span>
+      </button>
       <button type="button" class="mentions-row" id="mentionsRow" hidden>
         <span class="mentions-at" aria-hidden="true">@</span>
         <span class="mentions-label">Mentions</span>
@@ -2140,6 +2252,96 @@
   <div class="sr-only" id="announcer" aria-live="polite"></div>
 
   <!-- ================= Settings ================= -->
+  <div class="modal-backdrop town-backdrop" id="town" aria-hidden="true">
+    <div class="town" role="dialog" aria-modal="true" aria-labelledby="townTitle">
+      <header class="town-head">
+        <b class="town-title" id="townTitle">Peepland</b>
+        <span class="town-weather" id="townWeather"></span>
+        <span class="town-space"></span>
+        <button type="button" class="ghost-btn" id="townClose" aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.400 4 12 9.600 17.600 4 20 6.400 14.400 12 20 17.600 17.600 20 12 14.400 6.400 20 4 17.600 9.600 12 4 6.400z"/></svg></button>
+      </header>
+      <div class="town-body">
+        <div class="town-scene" id="townScene">
+          <svg class="town-bg" viewBox="0 0 800 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+            <rect class="t-sky" width="800" height="260"/>
+            <circle class="t-sun" cx="680" cy="58" r="26"/>
+            <path class="t-hill2" d="M0 150 Q120 92 250 140 T520 128 T800 120 V260 H0z"/>
+            <path class="t-hill1" d="M0 172 Q160 128 330 166 T640 156 T800 160 V260 H0z"/>
+            <rect class="t-ground" y="176" width="800" height="84"/>
+            <path class="t-road" d="M0 222 H800 V236 H0z"/>
+            <g class="t-house"><rect x="60" y="136" width="58" height="44"/><path class="t-roof" d="M52 138 89 108 126 138z"/><rect class="t-door" x="82" y="158" width="14" height="22"/></g>
+            <g class="t-house h2"><rect x="168" y="146" width="46" height="34"/><path class="t-roof" d="M161 148 191 124 221 148z"/><rect class="t-win" x="183" y="156" width="16" height="12"/></g>
+            <g class="t-hall"><rect x="350" y="118" width="100" height="62"/><path class="t-roof" d="M340 120 400 88 460 120z"/><rect class="t-door" x="390" y="150" width="20" height="30"/><rect class="t-col" x="362" y="128" width="8" height="52"/><rect class="t-col" x="430" y="128" width="8" height="52"/></g>
+            <g class="t-house h3"><rect x="588" y="142" width="52" height="38"/><path class="t-roof" d="M580 144 614 116 648 144z"/><rect class="t-win" x="604" y="152" width="18" height="12"/></g>
+            <g class="t-house"><rect x="700" y="150" width="44" height="30"/><path class="t-roof" d="M693 152 722 130 751 152z"/></g>
+            <g class="t-tree"><rect class="t-trunk" x="285" y="150" width="6" height="30"/><circle cx="288" cy="146" r="16"/></g>
+            <g class="t-tree"><rect class="t-trunk" x="520" y="152" width="6" height="28"/><circle cx="523" cy="148" r="14"/></g>
+          </svg>
+          <div class="town-bunting" aria-hidden="true"></div>
+          <div class="town-rain" aria-hidden="true"></div>
+          <div class="town-dark" aria-hidden="true"></div>
+          <div class="town-sign" id="townSign" hidden></div>
+          <div class="town-you" id="townYou" hidden>You</div>
+          <div class="town-walkers" id="townWalkers"></div>
+        </div>
+        <div class="town-grid">
+          <section class="town-card" id="ideasCard">
+            <div class="town-card-head"><span class="sandbox-name">Ideas from your bots</span><button type="button" class="switch" id="ideasOn" role="switch" aria-label="Bots suggest work"></button></div>
+            <small class="muted">Now and then a bot looks at your recent chats and offers to pick up work, like a good teammate. One model call every few hours, only while the app is open.</small>
+            <div class="idea-list" id="ideaList"></div>
+            <div><button type="button" class="room-btn" id="ideasNow">Ask for ideas now</button></div>
+          </section>
+          <section class="town-card" id="briefCard">
+            <div class="town-card-head"><span class="sandbox-name">Morning brief</span><button type="button" class="switch" id="briefOn" role="switch" aria-label="Show a morning brief"></button></div>
+            <small class="muted">Optional. The first time you open Peep Bot each day, a bot greets you with what ran while you were away, what's waiting on you and what happened in Peepland.</small>
+            <div class="brief-text" id="briefText"></div>
+            <div><button type="button" class="room-btn" id="briefNow">Write today's brief</button></div>
+          </section>
+          <section class="town-card wide" id="gossipCard">
+            <span class="sandbox-name">Gossip</span>
+            <small class="muted">Start a made-up rumor and watch it change as it passes from bot to bot, or tell one bot a real secret and see where it ends up. Gossip goes to friends first.</small>
+            <div class="gossip-forms">
+              <div class="gossip-form">
+                <b>Start a rumor</b>
+                <label>Who starts it <select id="rumorFrom"></select></label>
+                <label>About <select id="rumorAbout"></select></label>
+                <button type="button" class="room-btn primary" id="rumorGo">Start the rumor</button>
+              </div>
+              <div class="gossip-form">
+                <b>Tell a secret</b>
+                <label>Whisper to <select id="secretTo"></select></label>
+                <input type="text" id="secretText" maxlength="300" placeholder="I'm planning a surprise party for Ana">
+                <button type="button" class="room-btn primary" id="secretGo">Tell them</button>
+              </div>
+            </div>
+            <div class="gossip-log" id="gossipLog"></div>
+          </section>
+          <section class="town-card" id="disasterCard">
+            <span class="sandbox-name">Weather and disasters</span>
+            <small class="muted">Every few days something may happen on its own. It lasts a day and changes how the bots act. You can also summon one.</small>
+            <div class="disaster-now" id="disasterNow"></div>
+            <div class="disaster-pick"><select id="disasterKind"></select><button type="button" class="room-btn" id="disasterGo">Summon</button><button type="button" class="link-btn" id="disasterEnd">Clear the skies</button></div>
+          </section>
+          <section class="town-card" id="memoryCard">
+            <span class="sandbox-name">Survival memories</span>
+            <small class="muted">Bots remember past survival seasons: who betrayed them, who they voted out, who won. Grudges and favours carry into the next game.</small>
+            <div class="memory-list" id="memoryList"></div>
+            <div><button type="button" class="link-btn" id="memoryForget">Forget all memories</button></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop brief-backdrop" id="briefPop" aria-hidden="true">
+    <div class="brief-pop" role="dialog" aria-modal="true" aria-labelledby="briefPopTitle">
+      <div class="brief-pop-face" id="briefPopFace"></div>
+      <b class="brief-pop-title" id="briefPopTitle">Good morning</b>
+      <div class="brief-text" id="briefPopText"></div>
+      <div class="brief-pop-actions"><button type="button" class="room-btn" id="briefPopTown">Open Peepland</button><button type="button" class="room-btn primary" id="briefPopOk">Got it</button></div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="settingsModal" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
       <nav class="set-nav" aria-label="Settings pages">
@@ -2560,6 +2762,12 @@
             <span class="muted" id="approvalHint" style="font-size: 12px; line-height: 1.4"></span>
           </div>
 
+          <section class="set-card" aria-labelledby="rulesName">
+            <span class="sandbox-name" id="rulesName">Ask-before rules</span>
+            <small class="muted rules-help">Pick, for each kind of action, whether bots just do it, ask you first, or never do it. These win over the setting above. Scheduled jobs can't ask, so "Ask" means they skip it.</small>
+            <div class="ask-rules" id="askRules"></div>
+          </section>
+
           <section class="set-card" aria-labelledby="pcName">
             <div class="option-row">
               <span class="pc-text"><b id="pcName">Bots can open and edit files anywhere on this PC</b>
@@ -2716,6 +2924,16 @@
       "Some bots already use this model, so it can't back them up. Pick a different, faster one.": "بعض البوتات تستخدم هذا النموذج بالفعل، فلا يمكنه أن يكون احتياطيًا لها. اختر نموذجًا مختلفًا وأسرع.",
       "It only stands in for models from the same kind of provider.": "لا ينوب إلا عن نماذج من النوع نفسه من المزودين.",
       "Pick a fast model. An answer that has already started is never switched.": "اختر نموذجًا سريعًا. الإجابة التي بدأت بالفعل لا تُبدَّل أبدًا.",
+      "Ideas from your bots": "أفكار من بوتاتك", "Ask for ideas now": "اطلب أفكارًا الآن", "Morning brief": "موجز الصباح",
+      "Write today's brief": "اكتب موجز اليوم", "Gossip": "النميمة", "Start a rumor": "ابدأ إشاعة", "Tell a secret": "قل سرًا",
+      "Who starts it": "من يبدأها", "About": "عن", "Whisper to": "اهمس إلى", "Start the rumor": "ابدأ الإشاعة", "Tell them": "أخبرهم",
+      "Weather and disasters": "الطقس والكوارث", "Summon": "استدعِ", "Clear the skies": "صفِّ السماء", "Survival memories": "ذكريات النجاة",
+      "Forget all memories": "انسَ كل الذكريات", "Good morning": "صباح الخير", "Open Peepland": "افتح بيبلاند", "Got it": "حسنًا",
+      "Ask-before rules": "قواعد الاستئذان", "Default": "الافتراضي", "Auto": "تلقائي", "Ask": "اسأل", "Never": "أبدًا",
+      "Do it": "نفّذ", "Skip": "تخطَّ", "Clear skies": "سماء صافية", "Anyone": "أي أحد", "Random": "عشوائي",
+      "No ideas right now.": "لا أفكار الآن.", "No brief yet today.": "لا موجز اليوم بعد.", "No gossip yet.": "لا نميمة بعد.",
+      "Nobody remembers anything yet. Play a survival season.": "لا أحد يتذكر شيئًا بعد. العب موسم نجاة.",
+      "Switch on Peepland to use this.": "شغّل بيبلاند لاستخدام هذا.", "Your secret": "سرك", "You": "أنت",
       "Read today's paper": "اقرأ صحيفة اليوم", "No paper yet today.": "لا صحيفة اليوم بعد.",
       "Minimize": "تصغير", "Maximize": "تكبير", "Restore": "استعادة", "Close": "إغلاق",
       "Peepland": "بيب لاند", "Offices": "المناصب", "Hold an election": "أجرِ انتخابات", "Laws": "القوانين", "Propose": "اقترح",
@@ -11762,6 +11980,7 @@
       const mode = settings.approval_mode || "changes";
       approvalSegButtons.forEach((b) => b.classList.toggle("active", b.dataset.approval === mode));
       approvalHint.textContent = APPROVAL_MODES[mode]?.desc || "";
+      paintAskRules();
 
       const nodes = [];
       Object.entries(TOOL_GROUPS).forEach(([group, title]) => {
@@ -14096,6 +14315,568 @@
     document.getElementById("survivalNext").addEventListener("click", () => runSociety("survival"));
     document.getElementById("timesLoad").addEventListener("click", loadTimes);
     setTimeout(paintSocietyBanner, 2500);
+
+    // ---- Ask-before rules (Settings > Tools) ----
+    const RULE_CHOICES = [["", "Default"], ["auto", "Auto"], ["ask", "Ask"], ["never", "Never"]];
+    function paintAskRules() {
+      const box = document.getElementById("askRules");
+      if (!box || !settings) return;
+      const kinds = settings.ask_kinds || {};
+      const rules = settings.ask_rules || {};
+      box.replaceChildren(...Object.entries(kinds).map(([kind, label]) => {
+        const row = elem("div", "ask-rule");
+        row.append(textNode("span", "", tr(label)));
+        const seg = elem("div", "rule-seg");
+        RULE_CHOICES.forEach(([value, name]) => {
+          const b = textNode("button", (rules[kind] || "") === value ? "active" : "", tr(name));
+          b.type = "button";
+          b.dataset.v = value;
+          b.addEventListener("click", async () => {
+            const next = { ...(settings.ask_rules || {}) };
+            if (value) next[kind] = value;
+            else delete next[kind];
+            try {
+              await saveTools({ ask_rules: next });
+            } catch (err) {
+              toast(err.message);
+            }
+          });
+          seg.append(b);
+        });
+        row.append(seg);
+        return row;
+      }));
+    }
+
+    // ---- Peepland town: gossip, ideas, the morning brief, disasters and memories ----
+    const townEl = document.getElementById("town");
+    const townWalkersBox = document.getElementById("townWalkers");
+    const townSceneEl = document.getElementById("townScene");
+    const walkers = new Map(); // bot id -> { el, x, y, busyUntil }
+    let townTimer = 0;
+    let townBusy = false;
+    const townS = () => appSettings?.society || { on: false, people: {}, history: [], offices: {}, gossip: [], memories: {} };
+    const townIni = () => appSettings?.initiative || { on: true, items: [] };
+    const townBrief = () => appSettings?.brief || { on: false, text: "" };
+    const townCast = () => agents.slice(0, 8);
+    const isOpenTown = () => townEl.classList.contains("open");
+
+    async function openTown() {
+      if (settingsModal.classList.contains("open")) closeSettings();
+      townEl.classList.add("open");
+      townEl.setAttribute("aria-hidden", "false");
+      behindModal.forEach((el) => (el.inert = true));
+      document.getElementById("townClose").focus({ preventScroll: true, focusVisible: false });
+      await loadAppSettings({ quiet: true });
+      if (townS().on) {
+        try {
+          const r = await api("POST", "/api/society/run", { action: "tick" });
+          appSettings.society = r.society;
+        } catch {}
+      }
+      paintTown();
+      clearInterval(townTimer);
+      townTimer = setInterval(wander, 3200);
+      setTimeout(wander, 400);
+    }
+    function closeTown() {
+      townEl.classList.remove("open");
+      townEl.setAttribute("aria-hidden", "true");
+      behindModal.forEach((el) => (el.inert = false));
+      clearInterval(townTimer);
+    }
+    document.getElementById("townRow").addEventListener("click", openTown);
+    document.getElementById("townClose").addEventListener("click", closeTown);
+    townEl.addEventListener("mousedown", (e) => e.target === townEl && closeTown());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && isOpenTown()) closeTown();
+    });
+
+    function paintTownRow() {
+      const fresh = (townIni().items || []).filter((i) => i.status === "new").length;
+      setText(document.getElementById("townBadge"), fresh ? String(fresh) : "");
+    }
+
+    // the scene: sky by time of day and disaster, a sign, the bots walking about
+    function paintScene() {
+      const s = townS();
+      const d = s.on ? s.disaster : null;
+      const hour = new Date().getHours();
+      townSceneEl.className = "town-scene" + (hour < 6 || hour >= 20 ? " night" : "") + (d ? ` d-${d.kind}` : "");
+      const info = d ? (s.disasters || {})[d.kind] : null;
+      const weather = document.getElementById("townWeather");
+      weather.textContent = !s.on ? tr("Peepland is closed") : info ? info.name : tr("Clear skies");
+      weather.classList.toggle("bad", !!d && d.kind !== "festival");
+      const sign = document.getElementById("townSign");
+      const signText = { scandal: "SCANDAL!", festival: "FESTIVAL TODAY", blight: "COIN BLIGHT", storm: "STORM WARNING", heatwave: "TOO HOT", blackout: "BLACKOUT" }[d?.kind] || "";
+      sign.hidden = !signText;
+      sign.textContent = signText;
+      const leader = s.on ? s.offices?.leader : "";
+      const cast = townCast();
+      const keep = new Set(cast.map((a) => String(a.id)));
+      walkers.forEach((w, id) => {
+        if (!keep.has(id)) {
+          w.el.remove();
+          walkers.delete(id);
+        }
+      });
+      cast.forEach((a, i) => {
+        const id = String(a.id);
+        let w = walkers.get(id);
+        if (!w) {
+          const el = elem("div", "walker");
+          el.dataset.id = id;
+          el.addEventListener("click", () => react(id, "happy", 900));
+          const spread = cast.length > 1 ? i / (cast.length - 1) : 0.5;
+          w = { el, x: 14 + spread * 72 + (Math.random() - 0.5) * 6, y: 70 + ((i * 37) % 16), busyUntil: 0 };
+          walkers.set(id, w);
+          townWalkersBox.append(el);
+        }
+        w.el.innerHTML = botSvg(a, 48) + (id === leader ? `<span class="walker-crown" aria-hidden="true">${CROWN_SVG}</span>` : "");
+        w.el.append(textNode("span", "walker-name", getName(a)));
+        place(w);
+      });
+      wake();
+    }
+    function place(w) {
+      w.el.style.left = `${w.x}%`;
+      w.el.style.top = `${w.y}%`;
+      w.el.style.zIndex = String(Math.round(w.y));
+    }
+    function wander() {
+      if (!isOpenTown()) return;
+      const now = Date.now();
+      const mood = townS().on ? townS().disaster?.kind : "";
+      walkers.forEach((w, id) => {
+        if (w.busyUntil > now) return;
+        if (Math.random() < 0.45) {
+          w.el.classList.remove("quick");
+          w.x = Math.max(6, Math.min(94, w.x + (Math.random() - 0.5) * 34));
+          w.y = Math.max(66, Math.min(90, w.y + (Math.random() - 0.5) * 12));
+          place(w);
+        }
+        if (Math.random() < 0.12) react(id, mood === "storm" || mood === "blight" ? "sad" : mood === "festival" ? "happy" : mood === "blackout" ? "sleep" : "wink", 1200);
+      });
+    }
+    function say(id, words, cls = "", ms = 6500) {
+      const host = id === "you" ? document.getElementById("townYou") : walkers.get(String(id))?.el;
+      if (!host) return;
+      host.querySelector(".town-bubble")?.remove();
+      const b = textNode("div", `town-bubble ${cls}`, words.length > 150 ? words.slice(0, 147) + "..." : words);
+      b.dir = "auto";
+      b.dataset.keep = "";
+      host.append(b);
+      setTimeout(() => b.classList.add("fading"), ms);
+      setTimeout(() => b.remove(), ms + 600);
+    }
+    function spot(id) {
+      const scene = townSceneEl.getBoundingClientRect();
+      const el = id === "you" ? document.getElementById("townYou") : walkers.get(String(id))?.el;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return [r.left + r.width / 2 - scene.left, r.top + r.height / 3 - scene.top];
+    }
+    function sendNote(from, to) {
+      const a = spot(from);
+      const b = spot(to);
+      if (!a || !b) return;
+      const note = elem("div", "town-note");
+      note.style.left = `${a[0]}px`;
+      note.style.top = `${a[1]}px`;
+      townSceneEl.append(note);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        note.style.left = `${b[0]}px`;
+        note.style.top = `${b[1]}px`;
+      }));
+      setTimeout(() => note.remove(), 1000);
+    }
+    function meet(from, to) {
+      const a = walkers.get(String(from));
+      const b = walkers.get(String(to));
+      if (!a || !b) return;
+      const side = a.x < b.x ? -1 : 1;
+      a.x = Math.max(6, Math.min(94, b.x + side * 9));
+      a.y = b.y;
+      a.busyUntil = b.busyUntil = Date.now() + 9000;
+      a.el.classList.add("quick");
+      place(a);
+      react(String(to), "listening", 2600);
+    }
+
+    // ---- the cards ----
+    function botOptions(select, withAnyone = true) {
+      const was = select.value;
+      select.replaceChildren(...(withAnyone ? [Object.assign(document.createElement("option"), { value: "", textContent: tr("Anyone") })] : []),
+        ...townCast().map((a) => Object.assign(document.createElement("option"), { value: String(a.id), textContent: getName(a) })));
+      if ([...select.options].some((o) => o.value === was)) select.value = was;
+    }
+    function paintTown() {
+      paintScene();
+      paintTownRow();
+      paintIdeas();
+      paintBriefCard();
+      const on = !!townS().on;
+      ["gossipCard", "disasterCard", "memoryCard"].forEach((id) => {
+        const card = document.getElementById(id);
+        card.classList.toggle("off", !on);
+        card.querySelector(".town-off")?.remove();
+        if (!on) {
+          const b = textNode("button", "room-btn town-off", tr("Switch on Peepland to use this."));
+          b.type = "button";
+          b.style.alignSelf = "flex-start";
+          b.style.opacity = "1";
+          b.style.pointerEvents = "auto";
+          b.addEventListener("click", () => {
+            closeTown();
+            openSettings("society");
+          });
+          card.querySelector("small").after(b);
+        }
+      });
+      ["rumorFrom", "rumorAbout", "secretTo"].forEach((id) => botOptions(document.getElementById(id), id !== "secretTo"));
+      paintGossipLog();
+      paintDisaster();
+      paintMemories();
+    }
+
+    function paintIdeas() {
+      const ini = townIni();
+      document.getElementById("ideasOn").setAttribute("aria-checked", String(!!ini.on));
+      const list = document.getElementById("ideaList");
+      const fresh = (ini.items || []).filter((i) => i.status === "new");
+      list.replaceChildren(...(fresh.length ? fresh.map((item) => {
+        const row = elem("div", "idea");
+        const bot = agentById(item.bot);
+        row.innerHTML = botSvg(bot === MISSING_BOT ? agents[0] || bot : bot, 28);
+        const title = textNode("b", "", item.title);
+        const why = textNode("small", "", item.why);
+        title.dataset.keep = why.dataset.keep = "";
+        title.dir = why.dir = "auto";
+        const actions = elem("div", "idea-actions");
+        const go = textNode("button", "room-btn primary", tr("Do it"));
+        go.type = "button";
+        go.addEventListener("click", () => doIdea(item));
+        const skip = textNode("button", "room-btn", tr("Skip"));
+        skip.type = "button";
+        skip.addEventListener("click", async () => {
+          const r = await send("POST", "/api/initiative", { action: "skip", id: item.id });
+          if (r) {
+            appSettings.initiative = r.initiative;
+            paintIdeas();
+            paintTownRow();
+          }
+        });
+        actions.append(go, skip);
+        row.append(title, why, actions);
+        return row;
+      }) : [textNode("p", "muted", tr("No ideas right now."))]));
+    }
+    async function doIdea(item) {
+      const r = await send("POST", "/api/initiative", { action: "done", id: item.id });
+      if (r) appSettings.initiative = r.initiative;
+      paintTownRow();
+      closeTown();
+      if (teamMode) setTeamMode(false);
+      newTask();
+      const bot = agentById(item.bot);
+      if (bot !== MISSING_BOT) selectAgent(bot);
+      setTimeout(() => sendFollowUp(item.prompt), 60);
+    }
+    async function askForIdeas(force) {
+      const btn = document.getElementById("ideasNow");
+      btn.disabled = true;
+      const old = btn.textContent;
+      if (force) btn.textContent = tr("Thinking...");
+      try {
+        const r = await api("POST", "/api/initiative", { action: "scan", force });
+        appSettings.initiative = r.initiative;
+        paintTownRow();
+        if (isOpenTown()) paintIdeas();
+        return r;
+      } catch (err) {
+        if (force) toast(err.message);
+        return null;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    }
+    document.getElementById("ideasNow").addEventListener("click", () => askForIdeas(true));
+    document.getElementById("ideasOn").addEventListener("click", async () => {
+      const r = await send("POST", "/api/initiative", { on: !townIni().on });
+      if (r) {
+        appSettings.initiative = r.initiative;
+        paintIdeas();
+      }
+    });
+
+    // the morning brief
+    function briefLines(box, textIn) {
+      const lines = String(textIn || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
+      box.replaceChildren(...lines.map((line, i) => {
+        const bullet = /^[-*•]\s*/.test(line);
+        const p = textNode("p", i === 0 ? "brief-hi" : bullet ? "" : "brief-head", bullet ? "• " + line.replace(/^[-*•]\s*/, "") : line.replace(/^#+\s*|\*+/g, ""));
+        p.dir = "auto";
+        p.dataset.keep = "";
+        return p;
+      }));
+    }
+    function paintBriefCard() {
+      const b = townBrief();
+      document.getElementById("briefOn").setAttribute("aria-checked", String(!!b.on));
+      const box = document.getElementById("briefText");
+      if (b.text) briefLines(box, b.text);
+      else box.replaceChildren(textNode("p", "muted", tr("No brief yet today.")));
+    }
+    async function makeBrief(force) {
+      const r = await api("POST", "/api/brief", { action: "make", force });
+      appSettings.brief = r.brief;
+      return r.brief;
+    }
+    document.getElementById("briefOn").addEventListener("click", async () => {
+      const r = await send("POST", "/api/brief", { on: !townBrief().on });
+      if (r) {
+        appSettings.brief = r.brief;
+        paintBriefCard();
+      }
+    });
+    document.getElementById("briefNow").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await makeBrief(true);
+        paintBriefCard();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    const briefPop = document.getElementById("briefPop");
+    function showBrief(b) {
+      const bot = agentById(b.bot);
+      document.getElementById("briefPopFace").innerHTML = botSvg(bot === MISSING_BOT ? agents[0] || bot : bot, 64);
+      briefLines(document.getElementById("briefPopText"), b.text);
+      briefPop.classList.add("open");
+      briefPop.setAttribute("aria-hidden", "false");
+      wake();
+      if (bot !== MISSING_BOT) react(bot.id, "happy", 1400, 300);
+      try {
+        localStorage.setItem("peep-brief-seen", new Date().toDateString());
+      } catch {}
+    }
+    const hideBrief = () => {
+      briefPop.classList.remove("open");
+      briefPop.setAttribute("aria-hidden", "true");
+    };
+    document.getElementById("briefPopOk").addEventListener("click", hideBrief);
+    document.getElementById("briefPopTown").addEventListener("click", () => {
+      hideBrief();
+      openTown();
+    });
+    briefPop.addEventListener("mousedown", (e) => e.target === briefPop && hideBrief());
+
+    // gossip
+    // "Ana → Xian": who told whom
+    function gossipWho(id, to = "") {
+      const span = elem("span", "who");
+      const one = (who) => {
+        if (who === "user") return span.append(textNode("span", "", tr("You")));
+        const a = agentById(who);
+        span.insertAdjacentHTML("beforeend", a === MISSING_BOT ? "" : botSvg(a, 18));
+        span.append(textNode("span", "", a === MISSING_BOT ? "?" : getName(a)));
+      };
+      one(id);
+      if (to) {
+        span.append(textNode("span", "gossip-arrow", "→"));
+        one(to);
+      }
+      return span;
+    }
+    function paintGossipLog() {
+      const log = document.getElementById("gossipLog");
+      const list = (townS().gossip || []).slice(-4).reverse();
+      log.replaceChildren(...(list.length ? list.map((g) => {
+        const box = elem("div", "gossip-entry");
+        const about = g.about ? getName(agentById(g.about)) : "";
+        box.append(textNode("b", "", g.kind === "rumor" ? tr(`A rumor about ${about}`) : tr("Your secret")));
+        const steps = [[g.kind === "rumor" ? g.start : "user", g.original, g.kind === "rumor" ? "" : g.start],
+          ...(g.hops || []).map((h) => [h.from, h.text, h.to])];
+        steps.forEach(([who, words, to], i) => {
+          const row = elem("div", `gossip-step${i === steps.length - 1 && i ? " last" : ""}`);
+          const t = textNode("span", "", words);
+          t.dir = "auto";
+          t.dataset.keep = "";
+          row.append(gossipWho(String(who), to ? String(to) : ""), t);
+          box.append(row);
+        });
+        return box;
+      }) : [textNode("p", "muted", tr("No gossip yet."))]));
+    }
+    async function runGossip(kind) {
+      if (!townS().on) return toast("Switch on Peepland in Settings first");
+      if (townBusy) return;
+      const body = { action: "gossip", kind, member_ids: townCast().map((a) => String(a.id)) };
+      if (kind === "rumor") {
+        body.start = document.getElementById("rumorFrom").value;
+        body.about = document.getElementById("rumorAbout").value;
+      } else {
+        body.start = document.getElementById("secretTo").value;
+        body.text = document.getElementById("secretText").value.trim();
+        if (!body.text) return document.getElementById("secretText").focus();
+      }
+      townBusy = true;
+      const buttons = [document.getElementById("rumorGo"), document.getElementById("secretGo")];
+      buttons.forEach((b) => (b.disabled = true));
+      try {
+        await streamEndpoint("/api/society/run", body, (ev) => {
+          if (ev.type === "gossip_start") {
+            if (ev.kind === "rumor") {
+              walkers.get(String(ev.from)) && (walkers.get(String(ev.from)).busyUntil = Date.now() + 6000);
+              say(ev.from, ev.text);
+              react(String(ev.from), "wink", 1200);
+              if (ev.about) react(String(ev.about), "alert", 1400, 500);
+            } else {
+              document.getElementById("townYou").hidden = false;
+              say("you", ev.text, "secret");
+              setTimeout(() => sendNote("you", ev.to), 300);
+              setTimeout(() => react(String(ev.to), "wide", 1200), 1100);
+            }
+          } else if (ev.type === "gossip_typing") {
+            meet(ev.from, ev.to);
+          } else if (ev.type === "gossip_hop") {
+            say(ev.from, ev.text);
+            setTimeout(() => sendNote(ev.from, ev.to), 200);
+            setTimeout(() => react(String(ev.to), Math.random() < 0.5 ? "wide" : "happy", 1100), 1000);
+          } else if (ev.type === "gossip_done") {
+            const s = townS();
+            s.gossip = [...(s.gossip || []), ev.gossip];
+            paintGossipLog();
+          } else if (ev.type === "society") {
+            appSettings.society = ev.society;
+          } else if (ev.type === "error") {
+            toast(ev.message);
+          }
+        });
+        if (kind === "secret") document.getElementById("secretText").value = "";
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        townBusy = false;
+        buttons.forEach((b) => (b.disabled = false));
+        setTimeout(() => (document.getElementById("townYou").hidden = true), 4000);
+        paintGossipLog();
+        paintMemories();
+      }
+    }
+    document.getElementById("rumorGo").addEventListener("click", () => runGossip("rumor"));
+    document.getElementById("secretGo").addEventListener("click", () => runGossip("secret"));
+    document.getElementById("secretText").addEventListener("keydown", (e) => e.key === "Enter" && runGossip("secret"));
+
+    // disasters
+    function paintDisaster() {
+      const s = townS();
+      const kinds = s.disasters || {};
+      const pick = document.getElementById("disasterKind");
+      if (pick.options.length !== Object.keys(kinds).length + 1) {
+        pick.replaceChildren(Object.assign(document.createElement("option"), { value: "random", textContent: tr("Random") }),
+          ...Object.entries(kinds).map(([k, v]) => Object.assign(document.createElement("option"), { value: k, textContent: tr(v.name) })));
+      }
+      const now = document.getElementById("disasterNow");
+      const d = s.disaster;
+      if (d && kinds[d.kind]) {
+        const left = Math.max(1, Math.round((d.until * 1000 - Date.now()) / 3600000));
+        now.replaceChildren(textNode("b", "", tr(kinds[d.kind].name)), textNode("span", "", `${tr(kinds[d.kind].text)} ${tr(`About ${left} hours left.`)}`));
+      } else now.replaceChildren(textNode("b", "", tr("Clear skies")), textNode("span", "", tr("Nothing unusual is happening in Peepland.")));
+      document.getElementById("disasterEnd").hidden = !d;
+    }
+    async function changeDisaster(value) {
+      const r = await send("PUT", "/api/society", { disaster: value });
+      if (!r) return;
+      appSettings.society = r.society;
+      paintScene();
+      paintDisaster();
+      const d = r.society?.disaster;
+      if (d) townCast().forEach((a, i) => react(String(a.id), d.kind === "festival" ? "happy" : "alert", 1400, i * 120));
+    }
+    document.getElementById("disasterGo").addEventListener("click", () => changeDisaster(document.getElementById("disasterKind").value));
+    document.getElementById("disasterEnd").addEventListener("click", () => changeDisaster("end"));
+
+    // survival memories
+    function paintMemories() {
+      const mem = townS().memories || {};
+      const list = document.getElementById("memoryList");
+      const rows = townCast().filter((a) => (mem[a.id] || []).length).map((a) => {
+        const row = elem("div", "memory-bot");
+        row.innerHTML = botSvg(a, 26);
+        row.append(textNode("b", "", getName(a)));
+        (mem[a.id] || []).slice(-4).forEach((line) => {
+          const t = textNode("span", "", line);
+          t.dataset.keep = "";
+          row.append(t);
+        });
+        return row;
+      });
+      list.replaceChildren(...(rows.length ? rows : [textNode("p", "muted", tr("Nobody remembers anything yet. Play a survival season."))]));
+      document.getElementById("memoryForget").hidden = !rows.length;
+    }
+    document.getElementById("memoryForget").addEventListener("click", async () => {
+      const r = await send("PUT", "/api/society", { forget_memories: true });
+      if (r) {
+        appSettings.society = r.society;
+        paintMemories();
+      }
+    });
+
+    // On open: a cheap check for disasters, then (if switched on) ideas and the brief
+    async function townBoot() {
+      if (!appSettings || needsSetup() || !agents.length) return;
+      paintTownRow();
+      if (townS().on) {
+        try {
+          const before = townS().disaster?.at || 0;
+          const r = await api("POST", "/api/society/run", { action: "tick" });
+          appSettings.society = r.society;
+          const d = r.society?.disaster;
+          if (d && d.at !== before && d.at > Date.now() / 1000 - 120) {
+            toast(tr((r.society.disasters || {})[d.kind]?.text || "Something happened in Peepland."), { action: "Look", onAction: openTown, duration: 8000 });
+          }
+        } catch {}
+      }
+      let seen = "";
+      try {
+        seen = localStorage.getItem("peep-brief-seen") || "";
+      } catch {}
+      if (townBrief().on && seen !== new Date().toDateString()) {
+        try {
+          const b = await makeBrief(false);
+          if (b?.text) showBrief(b);
+        } catch {}
+      }
+      if (townIni().on) {
+        const r = await askForIdeas(false);
+        const fresh = (r?.initiative?.items || []).filter((i) => i.status === "new");
+        if (r?.found && fresh.length) {
+          const bot = agentById(fresh[0].bot);
+          const who = bot === MISSING_BOT ? tr("Your bots") : getName(bot);
+          toast(tr(`${who} has ${fresh.length === 1 ? "an idea" : `${fresh.length} ideas`} for you`), { action: "Look", onAction: openTown, duration: 8000 });
+          if (bot !== MISSING_BOT) react(bot.id, "alert", 1600);
+        }
+      }
+    }
+    setTimeout(townBoot, 4500);
+
+    // Links into the app: ?open=<chat id> opens a chat, ?town=1 opens Peepland
+    (() => {
+      const q = new URLSearchParams(location.search);
+      if (q.get("theme") === "dark" || q.get("theme") === "light") document.documentElement.dataset.theme = q.get("theme");
+      if (!q.get("open") && !q.get("town")) return;
+      setTimeout(() => {
+        if (q.get("open") && tasks.some((t) => t.id === q.get("open"))) openTask(q.get("open"));
+        if (q.get("town")) openTown();
+        if (q.get("scroll")) setTimeout(() => document.getElementById(`${q.get("scroll")}Card`)?.scrollIntoView({ block: "start" }), 600);
+      }, 1500);
+    })();
 
     // ---- The app's own title bar, when it runs in its own window ----
     // The blobs are your bots: they bob, blink and look at the mouse like everywhere else.
