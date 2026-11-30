@@ -1954,6 +1954,31 @@
       .walker, .town-note { transition: none; }
       .town-rain { animation: none; }
     }
+
+    .town-scene { height: auto; aspect-ratio: 12 / 5; background: #76be79; }
+    .town-bg .tile-new { transform-box: fill-box; transform-origin: center; animation: tilePop .5s var(--spring) both; }
+    @keyframes tilePop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+    .town-bg .grid-lines { stroke: rgb(0 0 0 / .07); stroke-width: 1; fill: none; pointer-events: none; }
+    .town-bg .lamp-glow { fill: #fff3c4; }
+    .town-scene.night .town-bg { filter: brightness(.62) saturate(.85); }
+    .town-scene.night .town-bg .lamp-glow, .town-scene.d-blackout .town-bg .lamp-glow { fill: #ffd76a; }
+    .town-scene.d-blackout .town-bg { filter: brightness(.45); }
+    .town-scene.d-heatwave .town-bg { filter: sepia(.35) saturate(1.3); }
+    .town-scene.d-blight .town-bg { filter: sepia(.45) saturate(.6); }
+    .town-scene.d-storm .town-bg { filter: brightness(.82) saturate(.8); }
+    .build-wrap { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }
+    .build-log { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
+    .build-entry { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
+    .build-entry .bot, .build-you { width: 26px; height: 26px; grid-row: span 3; }
+    .build-you { border-radius: 9px; background: var(--ink); }
+    .build-entry > :not(.bot):not(.build-you) { grid-column: 2; }
+    .build-entry b { font-size: 13px; } .build-entry span { font-size: 12.5px; color: var(--ink-2); }
+    .build-entry pre { margin-top: 4px; padding: 6px 8px; border-radius: 8px; background: var(--card); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-x: auto; }
+    .build-mine { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--soft); }
+    .build-mine textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: var(--ink); font: 12.5px/1.5 var(--mono); resize: vertical; }
+    .build-legend { font-family: var(--mono); font-size: 11.5px; line-height: 1.5; }
+    .build-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    @media (max-width: 760px) { .build-wrap { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body class="booting loading">
@@ -2262,21 +2287,7 @@
       </header>
       <div class="town-body">
         <div class="town-scene" id="townScene">
-          <svg class="town-bg" viewBox="0 0 800 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-            <rect class="t-sky" width="800" height="260"/>
-            <circle class="t-sun" cx="680" cy="58" r="26"/>
-            <path class="t-hill2" d="M0 150 Q120 92 250 140 T520 128 T800 120 V260 H0z"/>
-            <path class="t-hill1" d="M0 172 Q160 128 330 166 T640 156 T800 160 V260 H0z"/>
-            <rect class="t-ground" y="176" width="800" height="84"/>
-            <path class="t-road" d="M0 222 H800 V236 H0z"/>
-            <g class="t-house"><rect x="60" y="136" width="58" height="44"/><path class="t-roof" d="M52 138 89 108 126 138z"/><rect class="t-door" x="82" y="158" width="14" height="22"/></g>
-            <g class="t-house h2"><rect x="168" y="146" width="46" height="34"/><path class="t-roof" d="M161 148 191 124 221 148z"/><rect class="t-win" x="183" y="156" width="16" height="12"/></g>
-            <g class="t-hall"><rect x="350" y="118" width="100" height="62"/><path class="t-roof" d="M340 120 400 88 460 120z"/><rect class="t-door" x="390" y="150" width="20" height="30"/><rect class="t-col" x="362" y="128" width="8" height="52"/><rect class="t-col" x="430" y="128" width="8" height="52"/></g>
-            <g class="t-house h3"><rect x="588" y="142" width="52" height="38"/><path class="t-roof" d="M580 144 614 116 648 144z"/><rect class="t-win" x="604" y="152" width="18" height="12"/></g>
-            <g class="t-house"><rect x="700" y="150" width="44" height="30"/><path class="t-roof" d="M693 152 722 130 751 152z"/></g>
-            <g class="t-tree"><rect class="t-trunk" x="285" y="150" width="6" height="30"/><circle cx="288" cy="146" r="16"/></g>
-            <g class="t-tree"><rect class="t-trunk" x="520" y="152" width="6" height="28"/><circle cx="523" cy="148" r="14"/></g>
-          </svg>
+          <svg class="town-bg" id="townGrid" viewBox="0 0 960 400" preserveAspectRatio="xMidYMid meet" aria-label="The Peepland town map"></svg>
           <div class="town-bunting" aria-hidden="true"></div>
           <div class="town-rain" aria-hidden="true"></div>
           <div class="town-dark" aria-hidden="true"></div>
@@ -2285,6 +2296,19 @@
           <div class="town-walkers" id="townWalkers"></div>
         </div>
         <div class="town-grid">
+          <section class="town-card wide" id="buildCard">
+            <div class="town-card-head"><span class="sandbox-name">Town builders</span><button type="button" class="switch" id="autoBuild" role="switch" aria-label="Bots build on their own"></button></div>
+            <small class="muted">The town is a grid. It grows by itself (flowers spread, trees seed, storms flood the shore), and while this page is open your bots take turns writing a few lines of build code to change it. One model call every couple of minutes.</small>
+            <div class="build-wrap">
+              <div class="build-log" id="buildLog"></div>
+              <div class="build-mine">
+                <b>Write your own</b>
+                <textarea id="buildCode" rows="4" spellcheck="false" placeholder="RECT ~ 6 1 8 2&#10;LINE l 0 4 6 4&#10;PUT h 15 7&#10;SAY a pond and a lit path"></textarea>
+                <small class="muted build-legend" id="buildLegend"></small>
+                <div class="build-actions"><button type="button" class="room-btn primary" id="buildRun">Run my code</button><button type="button" class="room-btn" id="buildNow">Let a bot build</button><button type="button" class="link-btn" id="buildReset">Reset the map</button></div>
+              </div>
+            </div>
+          </section>
           <section class="town-card" id="ideasCard">
             <div class="town-card-head"><span class="sandbox-name">Ideas from your bots</span><button type="button" class="switch" id="ideasOn" role="switch" aria-label="Bots suggest work"></button></div>
             <small class="muted">Now and then a bot looks at your recent chats and offers to pick up work, like a good teammate. One model call every few hours, only while the app is open.</small>
@@ -2930,6 +2954,8 @@
       "Weather and disasters": "الطقس والكوارث", "Summon": "استدعِ", "Clear the skies": "صفِّ السماء", "Survival memories": "ذكريات النجاة",
       "Forget all memories": "انسَ كل الذكريات", "Good morning": "صباح الخير", "Open Peepland": "افتح بيبلاند", "Got it": "حسنًا",
       "Ask-before rules": "قواعد الاستئذان", "Default": "الافتراضي", "Auto": "تلقائي", "Ask": "اسأل", "Never": "أبدًا",
+      "Town builders": "بنّاؤو البلدة", "Write your own": "اكتب شيفرتك", "Run my code": "شغّل شيفرتي", "Let a bot build": "دع بوتًا يبني",
+      "Reset the map": "أعد الخريطة", "Nothing built yet. Let a bot build, or write your own code.": "لم يُبنَ شيء بعد. دع بوتًا يبني، أو اكتب شيفرتك.",
       "Do it": "نفّذ", "Skip": "تخطَّ", "Clear skies": "سماء صافية", "Anyone": "أي أحد", "Random": "عشوائي",
       "No ideas right now.": "لا أفكار الآن.", "No brief yet today.": "لا موجز اليوم بعد.", "No gossip yet.": "لا نميمة بعد.",
       "Nobody remembers anything yet. Play a survival season.": "لا أحد يتذكر شيئًا بعد. العب موسم نجاة.",
@@ -14378,12 +14404,14 @@
       clearInterval(townTimer);
       townTimer = setInterval(wander, 3200);
       setTimeout(wander, 400);
+      startTownLife();
     }
     function closeTown() {
       townEl.classList.remove("open");
       townEl.setAttribute("aria-hidden", "true");
       behindModal.forEach((el) => (el.inert = false));
       clearInterval(townTimer);
+      stopTownLife();
     }
     document.getElementById("townRow").addEventListener("click", openTown);
     document.getElementById("townClose").addEventListener("click", closeTown);
@@ -14403,6 +14431,7 @@
       const d = s.on ? s.disaster : null;
       const hour = new Date().getHours();
       townSceneEl.className = "town-scene" + (hour < 6 || hour >= 20 ? " night" : "") + (d ? ` d-${d.kind}` : "");
+      paintGrid();
       const info = d ? (s.disasters || {})[d.kind] : null;
       const weather = document.getElementById("townWeather");
       weather.textContent = !s.on ? tr("Peepland is closed") : info ? info.name : tr("Clear skies");
@@ -14428,7 +14457,7 @@
           el.dataset.id = id;
           el.addEventListener("click", () => react(id, "happy", 900));
           const spread = cast.length > 1 ? i / (cast.length - 1) : 0.5;
-          w = { el, x: 14 + spread * 72 + (Math.random() - 0.5) * 6, y: 70 + ((i * 37) % 16), busyUntil: 0 };
+          w = { el, x: 14 + spread * 72 + (Math.random() - 0.5) * 6, y: 30 + ((i * 37) % 60), busyUntil: 0 };
           walkers.set(id, w);
           townWalkersBox.append(el);
         }
@@ -14452,7 +14481,7 @@
         if (Math.random() < 0.45) {
           w.el.classList.remove("quick");
           w.x = Math.max(6, Math.min(94, w.x + (Math.random() - 0.5) * 34));
-          w.y = Math.max(66, Math.min(90, w.y + (Math.random() - 0.5) * 12));
+          w.y = Math.max(16, Math.min(96, w.y + (Math.random() - 0.5) * 24));
           place(w);
         }
         if (Math.random() < 0.12) react(id, mood === "storm" || mood === "blight" ? "sad" : mood === "festival" ? "happy" : mood === "blackout" ? "sleep" : "wink", 1200);
@@ -14516,7 +14545,8 @@
       paintIdeas();
       paintBriefCard();
       const on = !!townS().on;
-      ["gossipCard", "disasterCard", "memoryCard"].forEach((id) => {
+      paintBuilds();
+      ["buildCard", "gossipCard", "disasterCard", "memoryCard"].forEach((id) => {
         const card = document.getElementById(id);
         card.classList.toggle("off", !on);
         card.querySelector(".town-off")?.remove();
@@ -14825,6 +14855,183 @@
       if (r) {
         appSettings.society = r.society;
         paintMemories();
+      }
+    });
+
+
+    // ---- Peepland's map: a grid that grows by itself and that bots rebuild with code ----
+    const townGridEl = document.getElementById("townGrid");
+    let lastGrid = null;
+    let buildTimer = 0;
+    let tickTimer = 0;
+    const ROOFS = ["#e0705a", "#6c8fd6", "#c98ad8", "#e8a317"];
+    function tileSvg(c, x, y, cls) {
+      const X = x * 40;
+      const Y = y * 40;
+      const grass = (x + y) % 2 ? "#7cc47f" : "#75bd78";
+      const base = `<rect x="${X}" y="${Y}" width="40" height="40" fill="${grass}"/>`;
+      let art;
+      switch (c) {
+        case "~":
+          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#5aa9e6"/><path d="M${X + 7} ${Y + 18}q6-5 12 0t12 0M${X + 4} ${Y + 29}q6-5 12 0t12 0" stroke="#a8d6f7" stroke-width="2" fill="none" stroke-linecap="round"/>`;
+          break;
+        case "=":
+          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#d9c9a3"/><rect x="${X + 6}" y="${Y + 19}" width="10" height="2" fill="#c4b38a"/><rect x="${X + 24}" y="${Y + 19}" width="10" height="2" fill="#c4b38a"/>`;
+          break;
+        case "s":
+          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#ecd9a0"/>`;
+          break;
+        case "g":
+          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#a07c4f"/>` + [8, 19, 30].map((r) => `<rect x="${X + 4}" y="${Y + r}" width="32" height="4" rx="2" fill="#86c46a"/>`).join("");
+          break;
+        case "T":
+          art = base + `<rect x="${X + 18}" y="${Y + 22}" width="4" height="13" fill="#8b5e3c"/><circle cx="${X + 20}" cy="${Y + 18}" r="12" fill="#4f9e57"/>`;
+          break;
+        case "f":
+          art = base + [[10, 12, "#ec4899"], [27, 10, "#ffd34d"], [16, 27, "#ffffff"], [31, 26, "#c98ad8"]].map(([a, b, col]) => `<circle cx="${X + a}" cy="${Y + b}" r="3.5" fill="${col}"/>`).join("");
+          break;
+        case "h":
+          art = base + `<rect x="${X + 8}" y="${Y + 18}" width="24" height="18" fill="#f6efe3"/><path d="M${X + 4} ${Y + 20}L${X + 20} ${Y + 6}L${X + 36} ${Y + 20}z" fill="${ROOFS[(x * 7 + y * 3) % ROOFS.length]}"/><rect x="${X + 17}" y="${Y + 26}" width="6" height="10" fill="#9b6b45"/>`;
+          break;
+        case "H":
+          art = base + `<rect x="${X + 4}" y="${Y + 17}" width="32" height="20" fill="#fff8ea"/><path d="M${X + 1} ${Y + 18}L${X + 20} ${Y + 4}L${X + 39} ${Y + 18}z" fill="#8a8f98"/><rect x="${X + 8}" y="${Y + 21}" width="3" height="16" fill="#e1d6c0"/><rect x="${X + 29}" y="${Y + 21}" width="3" height="16" fill="#e1d6c0"/><rect x="${X + 17}" y="${Y + 26}" width="6" height="11" fill="#9b6b45"/>`;
+          break;
+        case "r":
+          art = base + `<path d="M${X + 8} ${Y + 31}L${X + 13} ${Y + 15}L${X + 25} ${Y + 11}L${X + 33} ${Y + 22}L${X + 31} ${Y + 32}z" fill="#9aa0a6"/>`;
+          break;
+        case "b":
+          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#5aa9e6"/><rect x="${X}" y="${Y + 11}" width="40" height="18" fill="#b08a5b"/>` + [8, 18, 28].map((a) => `<rect x="${X + a}" y="${Y + 11}" width="2" height="18" fill="#94714a"/>`).join("");
+          break;
+        case "m":
+          art = base + `<rect x="${X + 8}" y="${Y + 22}" width="24" height="13" fill="#f6efe3"/>` + [0, 1, 2, 3].map((i) => `<rect x="${X + 6 + i * 7}" y="${Y + 12}" width="7" height="9" fill="${i % 2 ? "#ffffff" : "#e0705a"}"/>`).join("");
+          break;
+        case "l":
+          art = base + `<rect x="${X + 19}" y="${Y + 13}" width="2.5" height="22" fill="#555"/><circle class="lamp-glow" cx="${X + 20.2}" cy="${Y + 11}" r="4.5"/>`;
+          break;
+        default:
+          art = base;
+      }
+      return cls ? `<g class="${cls}">${art}</g>` : art;
+    }
+    function paintGrid() {
+      const grid = townS().grid;
+      if (!Array.isArray(grid) || !grid.length) return;
+      const fresh = new Set();
+      if (lastGrid) grid.forEach((row, y) => [...row].forEach((c, x) => lastGrid[y]?.[x] !== c && fresh.add(`${x},${y}`)));
+      let lines = "";
+      for (let x = 1; x < 24; x++) lines += `M${x * 40} 0V400`;
+      for (let y = 1; y < 10; y++) lines += `M0 ${y * 40}H960`;
+      townGridEl.innerHTML = grid.map((row, y) => [...row].map((c, x) => tileSvg(c, x, y, fresh.has(`${x},${y}`) ? "tile-new" : "")).join("")).join("") +
+        `<path class="grid-lines" d="${lines}"/>`;
+      lastGrid = grid.slice();
+    }
+    function paintBuilds() {
+      const s = townS();
+      document.getElementById("autoBuild").setAttribute("aria-checked", String(s.autobuild !== false));
+      const legend = document.getElementById("buildLegend");
+      if (!legend.textContent) {
+        legend.textContent = "PUT tile x y · LINE tile x1 y1 x2 y2 · RECT tile x1 y1 x2 y2 · SAY words\n" +
+          ". grass  ~ water  = road  s sand  T tree  f flowers  h house  H hall  g farm  r rock  b bridge  m market  l lamp\nx 0-23, y 0-9";
+        legend.style.whiteSpace = "pre-wrap";
+      }
+      const log = document.getElementById("buildLog");
+      const list = (s.builds || []).slice(-6).reverse();
+      log.replaceChildren(...(list.length ? list.map((b) => {
+        const row = elem("div", "build-entry");
+        const bot = b.who === "user" ? null : agentById(b.who);
+        row.innerHTML = bot && bot !== MISSING_BOT ? botSvg(bot, 26) : '<span class="build-you" aria-hidden="true"></span>';
+        row.append(textNode("b", "", bot && bot !== MISSING_BOT ? getName(bot) : tr("You")));
+        if (b.said) {
+          const said = textNode("span", "", b.said);
+          said.dir = "auto";
+          said.dataset.keep = "";
+          row.append(said);
+        }
+        const code = textNode("pre", "", (b.code || []).join("\n"));
+        code.dataset.keep = "";
+        row.append(code);
+        return row;
+      }) : [textNode("p", "muted", tr("Nothing built yet. Let a bot build, or write your own code."))]));
+    }
+    // a bot walks over to what it built and says what it is
+    function showBuild(b) {
+      const w = walkers.get(String(b.who));
+      const first = b.changed?.[0];
+      if (w && first) {
+        w.el.classList.remove("quick");
+        w.x = Math.max(4, Math.min(96, ((first[0] + 0.5) / 24) * 100));
+        w.y = Math.max(14, Math.min(96, ((first[1] + 1) / 10) * 100));
+        w.busyUntil = Date.now() + 8000;
+        place(w);
+        setTimeout(() => {
+          if (b.said) say(b.who, b.said);
+          react(String(b.who), "happy", 1200);
+        }, 1400);
+      }
+    }
+    async function botBuild(quiet) {
+      if (!townS().on || townBusy) return;
+      const btn = document.getElementById("buildNow");
+      btn.disabled = true;
+      try {
+        const r = await api("POST", "/api/society/run", { action: "build", member_ids: townCast().map((a) => String(a.id)) });
+        appSettings.society = r.society;
+        paintGrid();
+        paintBuilds();
+        showBuild(r.build);
+      } catch (err) {
+        if (!quiet) toast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    async function townTick() {
+      if (!isOpenTown() || !townS().on) return;
+      try {
+        const r = await api("POST", "/api/society/run", { action: "tick" });
+        appSettings.society = r.society;
+        paintGrid();
+      } catch {}
+    }
+    function startTownLife() {
+      clearInterval(tickTimer);
+      clearInterval(buildTimer);
+      tickTimer = setInterval(townTick, 20000);
+      buildTimer = setInterval(() => {
+        if (isOpenTown() && townS().autobuild !== false && !document.hidden) botBuild(true);
+      }, 120000);
+      if (townS().on && townS().autobuild !== false) setTimeout(() => isOpenTown() && botBuild(true), 25000);
+    }
+    function stopTownLife() {
+      clearInterval(tickTimer);
+      clearInterval(buildTimer);
+    }
+    document.getElementById("buildNow").addEventListener("click", () => botBuild(false));
+    document.getElementById("buildRun").addEventListener("click", async () => {
+      const text = document.getElementById("buildCode").value.trim();
+      if (!text) return document.getElementById("buildCode").focus();
+      try {
+        const r = await api("POST", "/api/society/run", { action: "code", text });
+        appSettings.society = r.society;
+        paintGrid();
+        paintBuilds();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    document.getElementById("buildReset").addEventListener("click", async () => {
+      const r = await send("PUT", "/api/society", { reset_map: true });
+      if (r) {
+        appSettings.society = r.society;
+        paintGrid();
+        paintBuilds();
+      }
+    });
+    document.getElementById("autoBuild").addEventListener("click", async () => {
+      const r = await send("PUT", "/api/society", { autobuild: townS().autobuild === false });
+      if (r) {
+        appSettings.society = r.society;
+        paintBuilds();
       }
     });
 

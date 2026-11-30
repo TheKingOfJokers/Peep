@@ -8,6 +8,7 @@ app.py's Room, so every bit of it shows up in the chat as ordinary messages.
 from __future__ import annotations
 
 import random
+import re
 import time
 
 HISTORY_LIMIT = 150
@@ -55,7 +56,160 @@ def blank() -> dict:
         "season": 0,
         "disaster": None,
         "last_disaster": 0,
+        "grid": default_grid(),  # the town map, one string per row
+        "grid_at": 0,  # when the map last changed on its own
+        "builds": [],  # code the bots (or the user) ran on the map
+        "autobuild": True,  # bots build on their own while the town is open
     }
+
+
+# ---- The town map: a grid the bots reshape by writing tiny build code ----
+GRID_W, GRID_H = 24, 10
+TILES = {
+    ".": "grass", "~": "water", "=": "road", "s": "sand", "T": "tree", "f": "flowers", "h": "house",
+    "H": "town hall", "g": "farm", "r": "rock", "b": "bridge", "m": "market stall", "l": "lamp",
+}
+BUILD_LIMIT = 12  # cells one build may change
+_START = [
+    "TT...f......r....~~~~..T",
+    "T..h...h.....f....~~~...",
+    "...................b~...",
+    "==========H========b====",
+    ".....m.....l.....f..~~..",
+    "..gggg........h.....~~.T",
+    "..gggg...T........h..~..",
+    "f.......f....T........ss",
+    "...h.......ll.......f.ss",
+    "T.....T........T......sT",
+]
+
+
+def default_grid() -> list[str]:
+    return [(row + "." * GRID_W)[:GRID_W] for row in _START]
+
+
+def normalize_grid(saved) -> list[str]:
+    if not isinstance(saved, list) or len(saved) != GRID_H:
+        return default_grid()
+    rows = []
+    for row in saved:
+        row = str(row)[:GRID_W].ljust(GRID_W, ".")
+        rows.append("".join(c if c in TILES else "." for c in row))
+    if not any("H" in r for r in rows):
+        rows[3] = rows[3][:10] + "H" + rows[3][11:]
+    return rows
+
+
+def _near(grid: list[str], x: int, y: int, tiles: str) -> bool:
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        nx, ny = x + dx, y + dy
+        if 0 <= nx < GRID_W and 0 <= ny < GRID_H and grid[ny][nx] in tiles:
+            return True
+    return False
+
+
+def evolve(state: dict, now: float | None = None) -> int:
+    """The town changes a little by itself: flowers spread, trees seed, weather floods or dries things.
+    One step for every 20 seconds since the last change, at most twelve. Returns cells changed."""
+    now = now or time.time()
+    last = int(state.get("grid_at") or 0)
+    steps = 2 if not last else min(12, int((now - last) // 20))
+    if steps <= 0:
+        return 0
+    grid = [list(r) for r in normalize_grid(state.get("grid"))]
+    kind = (active_disaster(state) or {}).get("kind", "")
+    changed = 0
+    for _ in range(steps * 3):
+        x, y = random.randrange(GRID_W), random.randrange(GRID_H)
+        here = grid[y][x]
+        rows = ["".join(r) for r in grid]
+        new = here
+        if kind == "storm" and here in ".fs" and _near(rows, x, y, "~") and random.random() < 0.5:
+            new = "~"
+        elif kind == "heatwave" and here == "~" and _near(rows, x, y, ".s") and random.random() < 0.5:
+            new = "s"
+        elif kind == "heatwave" and here == "f":
+            new = "."
+        elif kind == "blight" and here in "gTf" and random.random() < 0.35:
+            new = "."
+        elif kind == "festival" and here == "." and _near(rows, x, y, "=Hhm") and random.random() < 0.5:
+            new = random.choice("fl")
+        elif here == "." and _near(rows, x, y, "f") and random.random() < 0.3:
+            new = "f"
+        elif here == "." and _near(rows, x, y, "T") and random.random() < 0.08:
+            new = "T"
+        elif here == "f" and random.random() < 0.06:
+            new = "."
+        elif here == "s" and not kind and _near(rows, x, y, "~") and random.random() < 0.1:
+            new = "."
+        if new != here:
+            grid[y][x] = new
+            changed += 1
+    state["grid"] = normalize_grid(["".join(r) for r in grid])
+    state["grid_at"] = int(now)
+    return changed
+
+
+_CMD = re.compile(r"^\s*(PUT|LINE|RECT|SAY)\b\s*(.*)$", re.I)
+
+
+def run_build(state: dict, code: str, who: str) -> dict:
+    """Run a few lines of build code on the map. Returns the build entry (changed may be empty)."""
+    grid = [list(r) for r in normalize_grid(state.get("grid"))]
+    changed: dict[tuple, str] = {}
+    lines, said, errors = [], "", []
+
+    def put(tile: str, x: int, y: int) -> None:
+        if 0 <= x < GRID_W and 0 <= y < GRID_H and len(changed) < BUILD_LIMIT and grid[y][x] != tile:
+            grid[y][x] = tile
+            changed[(x, y)] = tile
+
+    for raw in str(code or "").splitlines()[:20]:
+        m = _CMD.match(raw.strip().strip("`"))
+        if not m:
+            continue
+        cmd, rest = m.group(1).upper(), m.group(2).strip()
+        if cmd == "SAY":
+            said = rest[:200]
+            continue
+        parts = rest.split()
+        if not parts or parts[0] not in TILES:
+            errors.append(f"unknown tile in: {raw.strip()[:60]}")
+            continue
+        try:
+            nums = [int(p) for p in parts[1:5]]
+        except ValueError:
+            errors.append(f"bad numbers in: {raw.strip()[:60]}")
+            continue
+        tile = parts[0]
+        if cmd == "PUT" and len(nums) >= 2:
+            put(tile, nums[0], nums[1])
+        elif cmd in ("LINE", "RECT") and len(nums) >= 4:
+            x1, y1, x2, y2 = nums[:4]
+            if cmd == "RECT":
+                for yy in range(min(y1, y2), max(y1, y2) + 1):
+                    for xx in range(min(x1, x2), max(x1, x2) + 1):
+                        put(tile, xx, yy)
+            else:
+                n = max(abs(x2 - x1), abs(y2 - y1), 1)
+                for i in range(n + 1):
+                    put(tile, round(x1 + (x2 - x1) * i / n), round(y1 + (y2 - y1) * i / n))
+        else:
+            errors.append(f"not enough numbers in: {raw.strip()[:60]}")
+            continue
+        lines.append(f"{cmd} {' '.join(parts[:5])}")
+    state["grid"] = normalize_grid(["".join(r) for r in grid])
+    entry = {"id": f"{int(time.time() * 1000):x}", "who": str(who), "code": lines, "said": said,
+             "changed": [[x, y, t] for (x, y), t in changed.items()], "errors": errors[:3], "at": int(time.time())}
+    if changed:
+        state["builds"] = [*state.get("builds", []), entry][-12:]
+    return entry
+
+
+def grid_for_prompt(state: dict) -> str:
+    rows = normalize_grid(state.get("grid"))
+    head = "   " + "".join(str(x % 10) for x in range(GRID_W))
+    return "\n".join([head] + [f"{y:>2} {row}" for y, row in enumerate(rows)])
 
 
 def normalize(saved, bots: dict) -> dict:
@@ -80,6 +234,10 @@ def normalize(saved, bots: dict) -> dict:
     state["season"] = max(0, int(state.get("season") or 0))
     state["disaster"] = active_disaster(state)
     state["last_disaster"] = int(state.get("last_disaster") or 0)
+    state["grid"] = normalize_grid(state.get("grid"))
+    state["grid_at"] = int(state.get("grid_at") or 0)
+    state["builds"] = [b for b in state.get("builds") or [] if isinstance(b, dict)][-12:] if isinstance(state.get("builds"), list) else []
+    state["autobuild"] = state.get("autobuild") is not False
     return state
 
 

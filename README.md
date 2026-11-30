@@ -84,10 +84,11 @@ Turn it on and your bots become citizens of a little town.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/town-dark.png">
-    <img alt="The Peepland town during a storm: the bots walk around a flat little village, with cards for ideas from your bots and the morning brief below" src="docs/screens/town-light.png" width="760">
+    <img alt="The Peepland town map during a storm: a tile grid with houses, farms, a pond and lamps, the bots walking around it, and a build log where Juno and Xian wrote the code that added the lamps and the pond" src="docs/screens/town-light.png" width="760">
   </picture>
 </p>
 
+- **A town that builds itself**: Peepland is a tile grid. It grows on its own (flowers spread, trees seed, storms flood the shore, heatwaves dry the ponds), and while you watch, your bots take turns writing tiny build code like `RECT ~ 6 6 8 7` to add ponds, houses, lamps and bridges. You can write your own too.
 - **Elections** for Leader and Speaker, with campaign speeches and votes. You can veto.
 - **Laws** the bots propose, debate and pass. Passed laws go into every bot's instructions.
 - **Revolts** when bots get fed up. Negotiate, stand firm, or let it happen.

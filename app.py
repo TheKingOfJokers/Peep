@@ -4479,6 +4479,33 @@ class Peepland:
         said = ask_once(bot.provider, bot.model, system, prompt, self.room.cancelled, 200)
         return " ".join(plain_style(said).split()).strip().strip('"')[:300]
 
+    # ---- building: a bot writes a few lines of build code to change the town map
+    def build(self, who: str = "") -> dict:
+        aid = who if who in self.ids else random.choice(self.ids)
+        bot = self.room.bots[aid]
+        recent = [f"{self.names.get(b['who'], 'You' if b['who'] == 'user' else '?')}: {b.get('said') or ' / '.join(b['code'])}"
+                  for b in self.state.get("builds", [])[-3:]]
+        today = society.laws_for_prompt()
+        legend = ", ".join(f"{k} {v}" for k, v in society.TILES.items())
+        prompt = (
+            f"You help build Peepland, your town, on a {society.GRID_W}x{society.GRID_H} grid, by writing tiny build code. "
+            "The map now (x is the column 0-23 shown on top, y is the row number on the left):\n"
+            f"{society.grid_for_prompt(self.state)}\n\nTiles: {legend}.\n"
+            "Commands, one per line:\nPUT <tile> <x> <y>\nLINE <tile> <x1> <y1> <x2> <y2>\nRECT <tile> <x1> <y1> <x2> <y2>\n"
+            "SAY <one short sentence about what you built and why>\n"
+            f"Write one to four commands and one SAY line. Change at most {society.BUILD_LIMIT} tiles. Build something small "
+            "that fits your personality and today's mood: a pond, a garden, a new house, a lamp-lit path, a bridge. Don't "
+            "remove the town hall. Write only code lines, nothing else."
+            + (f"\n\nRecent builds by others:\n- " + "\n- ".join(recent) if recent else "")
+            + (f"\n\n{today}" if today else ""))
+        own = bot_instructions(bot.config).strip()
+        system = "\n".join(_identity_block(bot.name, bot.model) + ([own] if own else []) + ["You write only build code."])
+        said = ask_once(bot.provider, bot.model, system, prompt, self.room.cancelled, 400)
+        entry = society.run_build(self.state, said, aid)
+        if entry["changed"]:
+            society.log(self.state, "build", f"{self.names[aid]} built something: {entry['said'] or ' / '.join(entry['code'])}", [aid])
+        return entry
+
     # ---- gossip: a made-up rumor about a bot, or a secret from the user, passed from bot to bot
     def gossip(self, kind: str, text: str, start: str, about: str) -> dict:
         ids, names = self.ids, self.names
@@ -5732,6 +5759,12 @@ class Handler(BaseHTTPRequestHandler):
                 society.start_disaster(state, str(body["disaster"]))
             if body.get("forget_memories"):
                 state["memories"] = {}
+            if "autobuild" in body:
+                state["autobuild"] = body["autobuild"] is True
+            if body.get("reset_map"):
+                state["grid"] = society.default_grid()
+                state["builds"] = []
+                society.log(state, "build", "The town map was reset.")
             settings["society"] = state
             save_settings(settings)
             society.remember(state)
@@ -5744,16 +5777,46 @@ class Handler(BaseHTTPRequestHandler):
         action = body.get("action")
         if not state["on"]:
             return self._error("Switch on Peepland in Settings first.")
-        if action not in ("election", "law", "revolt", "survival", "survival_vote", "times", "gossip", "tick"):
+        if action not in ("election", "law", "revolt", "survival", "survival_vote", "times", "gossip", "tick", "build", "code"):
             return self._error("Unknown action.")
         if action == "tick":
-            # cheap, no model: now and then something happens to Peepland on its own
+            # cheap, no model: the town grows by itself, and now and then something happens to it
             with _settings_lock:
                 fresh = load_settings()
-                if society.maybe_disaster(fresh["society"]):
+                hit = society.maybe_disaster(fresh["society"])
+                grew = society.evolve(fresh["society"])
+                if hit or grew or not fresh["society"].get("grid_at"):
                     save_settings(fresh)
                     society.remember(fresh["society"])
             return self._send_json({"society": public_settings(load_settings())["society"]})
+        if action == "code":
+            # the user's own build code, run on the map
+            with _settings_lock:
+                fresh = load_settings()
+                entry = society.run_build(fresh["society"], str(body.get("text") or "")[:2000], "user")
+                if entry["changed"]:
+                    society.log(fresh["society"], "build", f"You rebuilt {len(entry['changed'])} tiles of Peepland.")
+                save_settings(fresh)
+            if not entry["changed"]:
+                return self._error("That code didn't change anything. " + "; ".join(entry["errors"]))
+            return self._send_json({"build": entry, "society": public_settings(load_settings())["society"]})
+        if action == "build":
+            ids = self._society_members(settings, body.get("member_ids"))
+            land = Peepland(settings, ids, [], lambda e: None, CancelEvent())
+            if not land.ids:
+                return self._error("No bot has a model yet.")
+            entry = land.build(str(body.get("bot") or ""))
+            if not entry["changed"]:
+                return self._error(f"{land.names.get(entry['who'], 'The bot')} couldn't decide what to build. Try again.")
+            with _settings_lock:
+                fresh = load_settings()
+                s = fresh["society"]
+                s["grid"], s["builds"] = land.state["grid"], land.state["builds"]
+                s["history"] = land.state["history"]
+                society.nudge(s, entry["who"], coins=2)
+                save_settings(fresh)
+                society.remember(s)
+            return self._send_json({"build": entry, "society": public_settings(load_settings())["society"]})
         if action == "survival_vote":
             land = Peepland(settings, list((state.get("survival") or {}).get("alive") or settings["agents"]), [], lambda e: None, CancelEvent())
             land.state = state
