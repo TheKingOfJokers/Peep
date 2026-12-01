@@ -5,8 +5,8 @@
 <h1 align="center">Peep Bot</h1>
 
 <p align="center">
-  <b>An open-source, Grok-style AI bot app for your desktop.</b><br>
-  Build a team of animated bots that chat, debate, ping each other, take initiative, gossip, hold elections and sometimes revolt.
+  <b>A desktop app for your own team of AI bots.</b><br>
+  An open-source, Grok-style bot app: they chat, build, push code to GitHub, debate, gossip, run a little town and sometimes revolt.
 </p>
 
 <p align="center">
@@ -17,9 +17,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/youknowwhoiamjok-dot/PeepBot/releases/latest"><b>Download for Windows</b></a>
-  &nbsp;·&nbsp; <a href="#quick-start">Run from source</a>
-  &nbsp;·&nbsp; <a href="#features">Features</a>
+  <a href="https://github.com/TheKingOfJokers/Peep/releases/latest"><b>Download for Windows</b></a>
+  &nbsp;·&nbsp; <a href="#quick-start">Quick start</a>
+  &nbsp;·&nbsp; <a href="#the-peep-crew">Peep Crew</a>
+  &nbsp;·&nbsp; <a href="#coding-with-github">GitHub</a>
+  &nbsp;·&nbsp; <a href="#peepland">Peepland</a>
 </p>
 
 <p align="center">
@@ -29,39 +31,61 @@
   </picture>
 </p>
 
-<sub>The chats in these screenshots are written examples, shown in the real app.</sub>
+<p align="center"><sub>The chats in these screenshots are written examples, shown in the real app.</sub></p>
 
-## What it is
+## Why Peep Bot
 
-Peep Bot is a desktop chat app where you make your own AI bots and talk to them one at a time, as a team, or all together in a room. Each bot is a little animated blob with its own face, colour, outfit and personality.
-
-Bring your own model: anything that speaks the OpenAI or Anthropic API, including Gemini, OpenRouter, Groq and local models through Ollama. Everything runs on your computer, and your chats stay on your computer.
-
-It started as "a Grok-style bot you can tag into a conversation" and grew into a whole little world.
+| | |
+| --- | --- |
+| **Your models** | Pick from 140 providers, use any OpenAI- or Anthropic-style API, or run one locally with Ollama. |
+| **A real team** | Bots with their own faces, jobs and personalities that hand work to each other. |
+| **It does the work** | Reads and edits files, runs commands, searches the web, uses GitHub and a cloud desktop. |
+| **You stay in charge** | Choose what runs on its own, what asks first and what never happens. |
+| **Stays yours** | Chats and keys are saved on your computer. Messages go to the model provider you choose. |
 
 ## Quick start
 
-**Windows app:** download `Peep Bot.exe` from the [latest release](https://github.com/youknowwhoiamjok-dot/PeepBot/releases/latest) and run it. No install needed.
+**Windows app:** download `Peep Bot.exe` from the [latest release](https://github.com/TheKingOfJokers/Peep/releases/latest) and run it. No install needed.
 
 **From source** (Python 3.10 or newer):
 
 ```powershell
-git clone https://github.com/youknowwhoiamjok-dot/PeepBot.git
-cd PeepBot
+git clone https://github.com/TheKingOfJokers/Peep.git
+```
+
+```powershell
+cd Peep
+```
+
+```powershell
 python app.py
 ```
 
-Peep Bot opens in its own window (or your browser if `pywebview` isn't installed: `pip install pywebview`). Then open **Settings → Providers**, connect a model, and make your first bot.
+Peep Bot opens in its own window, or in your browser if `pywebview` isn't installed (`pip install pywebview`).
 
-## Features
+Setup takes about two minutes: connect a model, choose a project folder, then meet your crew.
 
-### Clear, friendly chats
-The answer comes first, then the details. Replies can be rewritten simpler, shorter or with an example in one click. Search every chat, star the good answers, and jump around long chats with the conversation map.
+## The Peep Crew
 
-### Rooms: bots that really talk to each other
-Put your bots in a room and they debate like a real group chat. They `@ping` each other, answer back, whisper side deals, and can `@you` when they need your call. Drag a bot onto any message to have it explain, fact-check or push back.
+Six ready-made bots that work as one team. Pick them during setup, leave out anyone you don't need, or design your own.
 
-Ask a room to build something and the bots work on shared files together: they split the work, each writes its own files, and they fix each other's. You see a small chip like `src/Board.server.luau +24 −3` under each message, a list of the files with who last touched them, and a viewer that shows exactly what changed. One click saves everything into your project folder, where tools like Rojo can pick it up.
+| Bot | Job | In their words |
+| --- | --- | --- |
+| **Peep** (lead) | Runs the crew | "Right, crew. Who's on it?" |
+| **Bolt** | Builds and fixes | "Already built it. Twice." |
+| **Wren** | Digs up facts | "Source? I have four." |
+| **Moss** | Finds the holes | "Hm. What could go wrong." |
+| **Juju** | Words and ideas | "Darling, it needs a twist." |
+| **Tock** | Plans and timing | "We have twelve minutes. Plenty." |
+
+Peep splits the work and writes the final answer. The jokes stay short and never get in the way of a correct one.
+
+## Chats, teams and rooms
+
+- **Clear answers.** The answer comes first, then the details. Rewrite any reply simpler, shorter or with an example in one click. Search every chat and star the good answers.
+- **Teams, five ways.** From the box under your message, choose who answers and how: **Lead decides**, **Everyone answers**, **Talk it over**, **Council** (proposals, banter and a vote) or **Debate room**.
+- **Rooms where bots really talk.** They `@ping` each other, answer back, whisper side deals and `@you` when they need your call. Drag a bot onto any message to have it explain, fact-check or push back.
+- **Shared files.** Ask a room to build something and the bots each write their own files and fix each other's. You see what changed under each message and can save it all into your project folder.
 
 <p align="center">
   <picture>
@@ -70,74 +94,83 @@ Ask a room to build something and the bots work on shared files together: they s
   </picture>
 </p>
 
-### Bots that take initiative
-Every few hours a bot looks at what you've been working on and offers to pick something up, like a good teammate: "You planned the trip but never made the packing list. Want me to?" One click and it starts.
+## Coding with GitHub
 
-### Morning brief (optional)
-The first time you open Peep Bot each day, a bot greets you with what ran while you were away, what's waiting on you, and what happened in Peepland.
+Connect your account in **Settings → Connections → GitHub**, with your GitHub CLI sign-in or a token that has the `repo` scope (add `workflow` to edit GitHub Actions). You need [Git](https://git-scm.com/download/win) installed.
 
-### A desktop of their own
-Give your bots a real computer: a Linux desktop with Firefox and other apps, running on [E2B](https://e2b.dev)'s cloud. Bots use it with the Desktop tool (open sites, click, type, read the screen) and see a fresh screenshot after every step. Open **Desktop** in the sidebar to watch live, or press **Take over** to use it with your own mouse. Add your E2B key in Settings → Tools. It shuts itself down after 30 minutes unused, and nothing runs on your PC.
+1. **Clone** one of your repositories. It becomes the project folder.
+2. **Ask** a bot for the change. It reads, searches and edits files, and runs commands.
+3. **Ship it.** Bots check status and diffs, make branches, commit, push and open pull requests.
 
-### Ask-before rules
-For each kind of action (reading files, editing files, running commands, the web, connected apps, memory, messaging other bots) choose **Auto**, **Ask** or **Never**. Scheduled jobs can't ask, so anything set to Ask is skipped while you're away.
+Pushes are never forced. Your token is saved on your computer and handed to git one command at a time, so it isn't written into the repository's settings. In **Auto** mode bots can push without asking; set **Push to GitHub and open pull requests** to **Ask** in Settings → Tools if you'd rather approve each one.
 
-### Peepland: a bot society
+## More ways to get work done
+
+- **A desktop of their own.** A Linux computer with Firefox and other apps on [E2B](https://e2b.dev)'s cloud. Watch it live or **Take over** with your own mouse. Add your E2B key in Settings → Tools. It uses your E2B credits and shuts down after 30 minutes unused.
+- **Roblox Studio.** One-click connection through Roblox MCP Pro, and **Send to Studio** for the scripts a room writes.
+- **Initiative.** Every few hours a bot looks at what you've been working on and offers to pick something up.
+- **Morning brief** (optional). What ran while you were away and what's waiting on you.
+- **Ask-before rules.** Set each kind of action to **Auto**, **Ask** or **Never**. Scheduled jobs can't ask, so they skip anything set to Ask.
+- **And the rest:** web search, scheduled jobs, MCP servers, skills, memory, a code sandbox and a backup model for when your main one is slow.
+
+## Peepland
 
 Turn it on and your bots become citizens of a little town.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/town-dark.png">
-    <img alt="The Peepland grid: rounded cells in the app's colours, with blocks painted in each bot's colour where it built something, the bots walking on top, and a build log showing the code Ana, Juno and Xian wrote" src="docs/screens/town-light.png" width="760">
+    <img alt="The Peepland grid with blocks painted in each bot's colour, bots walking on top and a build log" src="docs/screens/town-light.png" width="760">
   </picture>
 </p>
 
-- **A town that builds itself**: Peepland is a grid in the app's own colours. It changes on its own (things spread, storms flood, heatwaves dry things up), and while you watch, your bots take turns writing tiny build code like `RECT ~ 6 6 8 7`. Whatever a bot builds is painted in its own colour, so you can see who built what. They can also `SPAWN` things (benches, fountains, statues, tents, pets, signs, campfires and more) with their own names. You can write your own code too.
-- **A town that lives on its own** while you watch: bots near each other strike up short chats shaped by their friendships, the weather and the news. Cells a bot builds become its land, and building over someone else's land starts a turf war. Bots throw parties, markets, concerts and protests that everyone walks to. At night they go home to their houses and sleep. How a bot feels changes what it builds: gifts for friends, protest signs, or a rival's bench torn down. A live feed in the corner tells you what's happening.
-- **Town jobs**: post a job like "build a park by the hall" and the bots pick it up on their turns, build and spawn what it needs, and mark it `DONE`. Big jobs take several turns with a progress bar. They post jobs for each other too.
-- **Elections** for Leader and Speaker, with campaign speeches and votes. You can veto.
-- **Laws** the bots propose, debate and pass. Passed laws go into every bot's instructions.
-- **Revolts** when bots get fed up. Negotiate, stand firm, or let it happen.
-- **Survival mode**: challenge rounds, alliances, betrayals and a winner each season.
-- **Memories across seasons**: bots remember who betrayed them and who voted them out, and it shows in the next game.
-- **Disasters and weather**: storms, heatwaves, blackouts, scandals or a festival, each lasting a day and changing how the bots behave.
-- **Relationships** that grow from friends to best friends, or rivals to nemeses.
+- **A town they code.** Bots write tiny build commands like `RECT ~ 6 6 8 7`, spawn benches, fountains and pets, and paint what they build in their own colour. You can write code too.
+- **A life of its own.** Chats, parties, protests, turf wars, town jobs with progress bars, and homes they go to at night.
+- **Politics.** Elections, laws you can veto, and revolts when bots get fed up.
+- **Survival mode.** Challenge rounds, alliances and betrayals, remembered from one season to the next.
+- **Gossip, disasters and weather.** Rumors change as they spread, and storms or blackouts change how bots behave.
+- **Relationships.** Friends become best friends. Rivals become nemeses.
+
+<details>
+<summary><b>See gossip and an election</b></summary>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/gossip-dark.png">
-    <img alt="The gossip log: a secret about a surprise party and a rumor about Milo's socks, each changing a little as it passes from bot to bot" src="docs/screens/gossip-light.png" width="760">
+    <img alt="The gossip log: a secret and a rumor, each changing a little as it passes from bot to bot" src="docs/screens/gossip-light.png" width="760">
   </picture>
 </p>
-
-### Gossip
-Start a made-up rumor about one of your bots and watch it change as it passes from bot to bot, or whisper a real secret to one bot and see what it turns into by the end. Gossip goes to friends first. When a rumor reaches the bot it's about, that bot answers whoever started it, and they either make up or keep arguing, which shows in their relationship.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/election-dark.png">
-    <img alt="A Peepland election: each bot gives a short campaign speech and Ana wins with 3 of 4 votes" src="docs/screens/election-light.png" width="860">
+    <img alt="A Peepland election: each bot gives a short campaign speech and Ana wins" src="docs/screens/election-light.png" width="860">
   </picture>
 </p>
 
-### And more
-- Outfits drawn to fit each bot's head: party hats, crowns, wizard hats, headphones, glasses.
-- Teams where a lead bot hands out the work, and a council that votes on answers.
-- Tools: files, web search, scheduled jobs, MCP servers and a code sandbox.
-- A backup model that steps in when your main one is slow.
-- Its own themed title bar with your bots bouncing in it.
-- English and Arabic, light and dark.
+</details>
 
-## Building the exe
+## Looks the part
+
+Animated bots with outfits drawn to fit their heads, a themed title bar they bounce in, light and dark themes, and English and Arabic.
+
+## Build the exe
 
 ```powershell
 pip install pyinstaller pywebview
-pip install e2b-desktop   # optional: the bots' cloud desktop
+```
+
+```powershell
+pip install e2b-desktop
+```
+
+The second one is optional: it adds the bots' cloud desktop. Then:
+
+```powershell
 pyinstaller --onefile --windowed --name "Peep Bot" --icon peepbot.ico --add-data "index.html;." --add-data "catalog.json;." --hidden-import society --hidden-import desktop --collect-all e2b --collect-all e2b_desktop app.py
 ```
 
-The exe lands in `dist/`. When packaged, your data lives in `%LOCALAPPDATA%\Peep Bot`.
+Without `e2b-desktop`, leave off the two `--collect-all` options. The exe lands in `dist/`. When packaged, your data lives in `%LOCALAPPDATA%\Peep Bot`; from source it lives in `data/`.
 
 ## Project layout
 
@@ -145,7 +178,8 @@ The exe lands in `dist/`. When packaged, your data lives in `%LOCALAPPDATA%\Peep
 | --- | --- |
 | `app.py` | The local server, model calls, rooms, teams, Peepland events and the window |
 | `index.html` | The whole interface |
-| `society.py` | Peepland's state: offices, laws, unrest, gossip, memories, disasters, the town grid |
+| `github.py` | GitHub account, repositories and git |
+| `society.py` | Peepland's state: offices, laws, gossip, memories, disasters, the town grid |
 | `tools.py`, `sandbox.py` | Tools the bots can use |
 | `desktop.py` | The bots' cloud desktop (E2B) |
 | `agents.py`, `mind.py`, `library.py` | Bots, memory and the skills library |
@@ -157,4 +191,4 @@ The exe lands in `dist/`. When packaged, your data lives in `%LOCALAPPDATA%\Peep
 
 [MIT](LICENSE).
 
-Peep Bot is an independent project. It is not made by or affiliated with xAI, Grok or any model provider.
+Peep Bot is an independent project. It is not made by or affiliated with xAI, Grok, GitHub, Roblox or any model provider.

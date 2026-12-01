@@ -323,7 +323,7 @@ def list_prs(token: str, root: str | Path) -> str:
 def _root_for(workspace) -> Path:
     root = repo_root(workspace)
     if not root:
-        raise GitHubError("The project folder isn't a git repository. Clone one from Settings > Providers > GitHub, "
+        raise GitHubError("The project folder isn't a git repository. Clone one from Settings > Connections > GitHub, "
                           "or run git init with the shell tool.")
     return root
 
@@ -379,7 +379,7 @@ def git_save_tool(workspace, args: dict, account: dict, token: str) -> str:
 def github_tool(workspace, args: dict, token: str) -> str:
     """Reach GitHub: push, open a pull request, list pull requests."""
     if not token:
-        raise GitHubError("GitHub isn't connected. The user can connect it in Settings > Providers > GitHub.")
+        raise GitHubError("GitHub isn't connected. The user can connect it in Settings > Connections > GitHub.")
     action = str(args.get("action") or "")
     root = _root_for(workspace)
     if action == "push":
