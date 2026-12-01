@@ -2185,6 +2185,15 @@
     .gh-list .muted { padding: 14px 12px; font-size: 12.5px; }
     .gh-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
     .gh-where { min-width: 0; padding-inline-start: 2px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .update-card { margin: 8px 10px 0; display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 14px; background: var(--soft); }
+    .update-card[hidden] { display: none; }
+    .update-card b { font-size: 13px; }
+    .update-card small { font-size: 12px; color: var(--muted); }
+    .update-card .room-btn { height: 30px; font-size: 12.5px; background: var(--card); }
+    .update-card .room-btn.primary { background: var(--ink); color: var(--bg); }
+    .update-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .update-actions [hidden] { display: none; }
+    .update-page { font-size: 13px; color: var(--ink); }
   </style>
 </head>
 <body class="booting loading">
@@ -2239,6 +2248,14 @@
       </div>
       <div class="sb-list" id="taskList" role="list"></div>
 
+      <div class="update-card" id="updateCard" hidden>
+        <b id="updateTitle"></b>
+        <small id="updateHint"></small>
+        <div class="update-actions">
+          <button type="button" class="room-btn primary" id="updateGo"></button>
+          <button type="button" class="room-btn" id="updateLater">Later</button>
+        </div>
+      </div>
       <div class="sb-footer">
         <button type="button" class="settings-row" id="settingsBtn">
           <span class="settings-dot"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5h7v3H3zM16 5.5h5v3h-5zM3 15.5h3v3H3zM12 15.5h9v3h-9z"/><rect x="11" y="3" width="4" height="8" rx="1.4"/><rect x="7" y="13" width="4" height="8" rx="1.4"/></svg></span>
@@ -3082,6 +3099,20 @@
 
         <!-- Data -->
         <div class="tab-panel" data-panel="data">
+          <section class="set-card" aria-labelledby="updatesName">
+            <span class="sandbox-name" id="updatesName">Updates</span>
+            <span class="sandbox-help" id="updateState" role="status"></span>
+            <div class="option-row">
+              <span>Update automatically</span>
+              <button type="button" class="switch" id="updateAuto" role="switch" aria-label="Update automatically"></button>
+            </div>
+            <span class="sandbox-help">New versions come from Peep Bot's GitHub releases. They download in the background and are installed when you restart or close the app.</span>
+            <div class="update-actions">
+              <button type="button" class="btn btn-secondary" id="updateCheck">Check for updates</button>
+              <button type="button" class="btn btn-primary" id="updateRestart" hidden>Restart to update</button>
+              <a class="update-page" id="updatePage" target="_blank" rel="noopener" hidden>Open the download page</a>
+            </div>
+          </section>
           <section class="set-card" aria-labelledby="resetName">
             <span class="sandbox-name" id="resetName">Start fresh</span>
             <span class="sandbox-help">Erases every bot, chat, skill, memory note, connection, scheduled task, saved key and file the app has stored, then opens the welcome screen. Your project folders are not touched. This can't be undone.</span>
@@ -3478,6 +3509,8 @@
       "Code font": "خط الكود", "Used for code, files and command output. Monospace keeps columns lined up.": "يُستخدم للكود والملفات ومخرجات الأوامر. الخط ثابت العرض يحافظ على محاذاة الأعمدة.",
       "App font (Inter)": "خط التطبيق (Inter)", "Monospace (DM Mono)": "ثابت العرض (DM Mono)",
       "Wait for the reply to finish first": "انتظر حتى ينتهي الرد أولًا",
+      "Three chats are already working. Wait for one to finish.": "ثلاث محادثات تعمل الآن. انتظر حتى تنتهي إحداها.",
+      "A Peepland event is still running in another chat": "ما زال حدث في بيبلاند يجري في محادثة أخرى",
       "Add provider": "إضافة مزوّد", "Search providers": "ابحث عن مزوّد", "Custom provider": "مزوّد مخصص", "Back to all providers": "العودة إلى كل المزوّدين",
       "Back": "رجوع", "Get a key": "احصل على مفتاح", "Type": "النوع", "Base URL": "رابط الخادم", "API key": "مفتاح API", "Default model": "النموذج الافتراضي",
       "Fetch models": "جلب النماذج", "Fetching…": "جارٍ الجلب…", "Save": "حفظ", "Saved": "تم الحفظ", "Required": "مطلوب", "Optional": "اختياري",
@@ -3527,6 +3560,14 @@
       "On. Bots can search the web.": "مفعّل. تستطيع البوتات البحث في الويب.", "Off. Bots can't search the web.": "متوقف. لا تستطيع البوتات البحث في الويب.",
       "Paste your key": "الصق مفتاحك", "Search key saved": "حُفظ مفتاح البحث", "Search key removed": "حُذف مفتاح البحث",
       "Start fresh": "ابدأ من جديد",
+      "Updates": "التحديثات", "Update automatically": "حدّث تلقائيًا", "Check for updates": "ابحث عن تحديثات",
+      "Restart to update": "أعد التشغيل للتحديث", "Open the download page": "افتح صفحة التنزيل",
+      "New versions come from Peep Bot's GitHub releases. They download in the background and are installed when you restart or close the app.": "تأتي الإصدارات الجديدة من إصدارات Peep Bot على GitHub. تُنزَّل في الخلفية وتُثبَّت عند إعادة تشغيل التطبيق أو إغلاقه.",
+      "Running from source: update with git pull.": "يعمل من الشيفرة المصدرية: حدّثه بالأمر git pull.",
+      "Checking for updates…": "جارٍ البحث عن تحديثات…", "You're up to date.": "لديك أحدث إصدار.",
+      "Restart to start using it. Your chats stay.": "أعد التشغيل لبدء استخدامه. محادثاتك تبقى.",
+      "Download it from the releases page.": "نزّله من صفحة الإصدارات.", "Restart now": "أعد التشغيل الآن", "Download": "نزّل",
+      "Restarting to update…": "جارٍ إعادة التشغيل للتحديث…",
       "Erases every bot, chat, skill, memory note, connection, scheduled task, saved key and file the app has stored, then opens the welcome screen. Your project folders are not touched. This can't be undone.": "يمسح كل البوتات والمحادثات والمهارات وملاحظات الذاكرة والاتصالات والمهام المجدولة والمفاتيح والملفات التي حفظها التطبيق، ثم يفتح شاشة الترحيب. لا تُمَس مجلدات مشاريعك. لا يمكن التراجع.",
       "Erase everything…": "مسح كل شيء…", "Erase everything?": "مسح كل شيء؟", "Erase everything": "مسح كل شيء",
       "This permanently deletes every bot, chat, skill, memory note, connection, scheduled task, saved API key and stored file in this app. Your project folders are not touched.": "سيؤدي هذا إلى حذف كل البوتات والمحادثات والمهارات وملاحظات الذاكرة والاتصالات والمهام المجدولة ومفاتيح API والملفات في هذا التطبيق حذفًا نهائيًا. لا تُمَس مجلدات مشاريعك.",
@@ -3771,6 +3812,12 @@
       [/^Couldn't send (.+)$/, (m) => `تعذّر إرسال ${m[1]}`],
       [/^(Saving failed|Request failed) \((\d+)\)$/, (m) => `فشل الطلب (${m[2]})`],
       [/^The provider is busy\. Trying again in (\d+)s\.$/, (m) => `المزوّد مشغول. إعادة المحاولة خلال ${m[1]} ث.`],
+      [/^Version ([\d.]+)$/, (m) => `الإصدار ${m[1]}`],
+      [/^Version ([\d.]+) is ready$/, (m) => `الإصدار ${m[1]} جاهز`],
+      [/^Version ([\d.]+) is available$/, (m) => `الإصدار ${m[1]} متاح`],
+      [/^Version ([\d.]+) is available\.$/, (m) => `الإصدار ${m[1]} متاح.`],
+      [/^Version ([\d.]+) is downloaded and ready\.$/, (m) => `الإصدار ${m[1]} نُزِّل وهو جاهز.`],
+      [/^Downloading version ([\d.]+) \((\d+)%\)$/, (m) => `جارٍ تنزيل الإصدار ${m[1]} (${m[2]}%)`],
       [/^Could not reach provider \((.*)\)\.$/, (m) => `تعذّر الوصول إلى المزوّد (${m[1]}).`],
       [/^Connection interrupted \((.*)\)\.$/, (m) => `انقطع الاتصال (${m[1]}).`],
       [/^Couldn't (?:save|save chat history|open the folder picker) \((.*)\)\.$/, (m) => `تعذّر إتمام العملية (${m[1]}).`],
@@ -3891,7 +3938,9 @@
     let appSettings = null; // latest settings from the Python server
     let currentWorkspace = ""; // project folder for the next message
     let approvalMode = "changes"; // "all" | "changes" | "auto"
-    let currentRun = null; // { abortController, runId } while agents are working
+    // chats with bots working right now: each chat runs on its own, so one never locks another
+    const runs = new Map(); // chat id -> { abortController, runId, taskId, room, jumpIn, writing }
+    const roomWaits = new Map(); // chat id -> { agentId, since } while a bot waits for your answer
     let attachedItems = [];
     const menuOptions = { "web-search": true };
 
@@ -4531,7 +4580,9 @@
     }
 
     function updatePlaceholder() {
-      input.placeholder = teamMode ? "Message the team…" : `Message ${getName(activeAgent)}…`;
+      const wait = roomWaits.get(currentTaskId);
+      input.placeholder = wait ? tr(`Reply to ${getName(agentById(wait.agentId))}…`)
+        : teamMode ? "Message the team…" : `Message ${getName(activeAgent)}…`;
     }
 
     /* Short reactions (a wink, a celebration) that play over whatever a bot is doing */
@@ -4660,7 +4711,7 @@
     // The composer chip that says who will answer, and its menu
     // the bot waiting on your answer in this chat, if any
     function roomWaitingId() {
-      return typeof roomWaiting !== "undefined" && roomWaiting?.taskId === currentTaskId ? roomWaiting.agentId : "";
+      return roomWaits.get(currentTaskId)?.agentId || "";
     }
 
     function paintWho() {
@@ -5557,8 +5608,13 @@
     // bot id -> state, for the bots working right now
     function computeLive() {
       const live = new Map();
-      if (!currentRun) return live;
-      const task = tasks.find((x) => x.id === currentRun.taskId);
+      runs.forEach((run) => liveIn(run.taskId).forEach((state, id) => live.get(id) !== "alert" && live.set(id, state)));
+      return live;
+    }
+    // the same, for one chat
+    function liveIn(taskId) {
+      const live = new Map();
+      const task = tasks.find((x) => x.id === taskId);
       const m = task?.messages[task.messages.length - 1];
       if (!m) return live;
       if (m.role === "user") live.set(String(task.agentId), "thinking");
@@ -5606,13 +5662,13 @@
       if (svg.closest(".room-typing")) return "writing";
       if (svg.closest(".room-msg, .followup-callout")) return "idle";
       const row = svg.closest(".task-item");
-      if (row) return currentRun?.taskId === row.dataset.taskId ? ctx.live.get(id) || "idle" : "idle";
+      if (row) return runs.has(row.dataset.taskId) ? ctx.live.get(id) || "idle" : "idle";
 
       const reaction = playing(reactions.get(id), ctx.now);
       if (reaction) return reaction;
       if (ctx.live.has(id)) return ctx.live.get(id);
       if (roomWaitingId() === id) {
-        const waited = ctx.now - (roomWaiting.since || ctx.now);
+        const waited = ctx.now - (roomWaits.get(currentTaskId)?.since || ctx.now);
         return waited > 45000 && Math.floor(waited / 4000) % 3 === 0 ? "exclamation" : "listening";
       }
       const addressed = ctx.selected.has(id) || (typeof pingedNow !== "undefined" && pingedNow.has(id));
@@ -5892,7 +5948,7 @@
         spot: now - lastTyped < 1500 ? typingSpot() : null,
         live: computeLive(),
         selected: new Set(selectedAgents().map((a) => a.id)),
-        asleep: !currentRun && now - lastActivity > SLEEP_AFTER_MS,
+        asleep: !runs.size && now - lastActivity > SLEEP_AFTER_MS,
       };
 
       // read every position first, then write, so the page is laid out only once
@@ -6016,8 +6072,9 @@
       botList.querySelectorAll(".bot-row").forEach((row) => setBadge(row.querySelector(".bot-avatar"), statusOf(row.dataset.id)));
       taskList.querySelectorAll(".task-item").forEach((row) => {
         const task = tasks.find((t) => t.id === row.dataset.taskId);
-        const running = currentRun && currentRun.taskId === row.dataset.taskId;
-        setBadge(row, running ? (asks ? "attention" : "working") : task?.unread ? "unread" : "");
+        const id = row.dataset.taskId;
+        const busy = runs.has(id) && ([...liveIn(id).values()].includes("alert") ? "attention" : "working");
+        setBadge(row, busy || (task?.unread ? "unread" : ""));
       });
       chatInner.querySelectorAll(".msg-agent").forEach((msg) => {
         const mood = msg.dataset.mood;
@@ -6541,6 +6598,8 @@
       resetComposer();
       renderSidebar();
       paintSelection();
+      updatePlaceholder();
+      paintBusy();
       updateJump();
       if (isNarrow()) setSidebarCollapsed(true, false);
       input.focus();
@@ -6572,6 +6631,8 @@
       updateJump();
       if (isNarrow()) setSidebarCollapsed(true, false);
       input.focus();
+      updatePlaceholder();
+      paintBusy();
       paintMap();
       paintRoomBar();
       applyThreads(task);
@@ -6585,6 +6646,7 @@
       if (row?.classList.contains("leaving")) return;
 
       const remove = () => {
+        stopRun(id); // its stop button goes with it
         const wasOpen = id === currentTaskId;
         tasks = tasks.filter((t) => t.id !== id);
         persistTasks();
@@ -6734,7 +6796,7 @@
     }
 
     function updateSendState() {
-      const has = currentRun !== null || input.value.trim().length > 0 || attachedItems.length > 0;
+      const has = runs.has(currentTaskId) || input.value.trim().length > 0 || attachedItems.length > 0;
       sendBtn.disabled = !has;
       sendBtn.classList.toggle("active", has);
     }
@@ -8471,7 +8533,7 @@
     ];
     const NEXT_SVG = actionIcon('<path d="M5 5v6a4 4 0 0 0 4 4h10"/><path d="m15 11 4 4-4 4"/>');
     function sendFollowUp(textOut) {
-      if (currentRun) return toast("Wait for the reply to finish first");
+      if (runs.has(currentTaskId)) return toast("Wait for the reply to finish first");
       input.value = textOut;
       autoResize();
       updateSendState();
@@ -9445,22 +9507,34 @@
       return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
     }
 
-    function startRun(taskId) {
-      const abortController = new AbortController();
-      const runId = newRunId();
-      currentRun = { abortController, runId, taskId };
-      setBusy(true);
-      return currentRun;
+    // the page can only hold a few live replies at once and still answer the Stop button
+    const MAX_RUNS = 3;
+    function runsFull() {
+      if (runs.size < MAX_RUNS) return false;
+      toast("Three chats are already working. Wait for one to finish.");
+      return true;
     }
 
-    function stopCurrentRun() {
-      if (!currentRun) return;
-      const { abortController, runId } = currentRun;
-      abortController.abort();
+    function startRun(taskId) {
+      const run = { abortController: new AbortController(), runId: newRunId(), taskId };
+      runs.set(taskId, run);
+      paintBusy();
+      return run;
+    }
+
+    function endRun(run) {
+      if (runs.get(run.taskId) === run) runs.delete(run.taskId);
+      paintBusy();
+    }
+
+    function stopRun(taskId) {
+      const run = runs.get(taskId);
+      if (!run) return;
+      run.abortController.abort();
       fetch("/api/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ run_id: runId }),
+        body: JSON.stringify({ run_id: run.runId }),
       }).catch(() => {});
     }
 
@@ -10082,9 +10156,8 @@
     }
 
     async function retryMessage(m) {
-      if (currentRun) return;
       const task = tasks.find((t) => t.id === currentTaskId);
-      if (!task) return;
+      if (!task || runs.has(task.id) || runsFull()) return;
       const team = m.role === "team" ? m : teamOf.get(m);
       const anchor = team || m;
       const idx = task.messages.indexOf(anchor);
@@ -10110,14 +10183,15 @@
           await runSolo(task, agentById(m.agentId), userMsg, content, run.abortController.signal, run.runId, m);
         }
       } finally {
-        currentRun = null;
-        setBusy(false);
+        endRun(run);
         finishRun(task.id);
       }
     }
 
     /* ---------- Send / stop ---------- */
-    function setBusy(busy) {
+    // the send button follows the chat you're looking at
+    function paintBusy() {
+      const busy = runs.has(currentTaskId);
       sendBtn.classList.toggle("stop", busy);
       sendBtn.setAttribute("aria-label", busy ? "Stop" : "Send message");
       sendBtn.title = busy ? "Stop" : "Send (Enter). Shift+Enter for a new line";
@@ -10136,8 +10210,9 @@
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        if (currentRun?.room && input.value.trim()) form.requestSubmit(); // jump into the room
-        else if (!currentRun && !sendBtn.disabled) form.requestSubmit();
+        const here = runs.get(currentTaskId);
+        if (here?.room && input.value.trim()) form.requestSubmit(); // jump into the room
+        else if (!here && !sendBtn.disabled) form.requestSubmit();
       }
     });
 
@@ -10186,10 +10261,11 @@
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
 
-      // While agents are working, the button is a stop button. In a room, a typed message jumps in.
-      if (currentRun) {
-        if (currentRun.room && input.value.trim()) jumpIn = true;
-        stopCurrentRun();
+      // While this chat's bots are working, the button is a stop button. In a room, a typed message jumps in.
+      const here = runs.get(currentTaskId);
+      if (here) {
+        if (here.room && input.value.trim()) here.jumpIn = true;
+        stopRun(here.taskId);
         return;
       }
 
@@ -10209,6 +10285,7 @@
         return;
       }
 
+      if (runsFull()) return;
       const chosen = selectedAgents();
       const isTeam = teamMode && chosen.length > 1;
       const agentIds = chosen.map((a) => Number(a.dataset.id));
@@ -10245,7 +10322,7 @@
         files: items.map(({ name, isImage, previewUrl }) => ({ name, isImage, previewUrl })),
       };
       // answering a bot that asked you something
-      if (roomWaiting?.taskId === task.id) userMsg.replyTo = roomWaiting.agentId;
+      if (roomWaits.has(task.id)) userMsg.replyTo = roomWaits.get(task.id).agentId;
       // #past chats come along as context
       const refs = chatRefsIn(message);
       if (refs.length) userMsg.context = refs.map(chatDigest).join("\n\n");
@@ -10254,7 +10331,7 @@
         task.roomMembers = pendingRoomMembers.map((a) => Number(a.id));
         pendingRoomMembers = null;
       }
-      stopWaiting();
+      stopWaiting(task.id);
       noteSent(isTeam);
       task.messages.push(userMsg);
       persistTasks();
@@ -10292,10 +10369,9 @@
           await pingRound(task, chosen[0], message, run.abortController.signal, run.runId);
         }
       } finally {
-        currentRun = null;
-        setBusy(false);
+        endRun(run);
         finishRun(task.id);
-        if (room) afterRoomRun();
+        if (room) afterRoomRun(run);
       }
     });
 
@@ -11049,11 +11125,75 @@
       openOnboarding(0);
     });
 
+    // ---- Updates: the app fetches new versions itself; you choose when to restart ----
+    let updateInfo = null;
+    let updateTimer = 0;
+    let updateDismissed = ""; // the version you answered "Later" to
+    function paintUpdate() {
+      const u = updateInfo;
+      if (!u) return;
+      const state = {
+        idle: u.can_install ? "" : "Running from source: update with git pull.",
+        checking: "Checking for updates…",
+        latest: "You're up to date.",
+        downloading: tr(`Downloading version ${u.new} (${u.progress}%)`),
+        ready: tr(`Version ${u.new} is downloaded and ready.`),
+        available: tr(`Version ${u.new} is available.`),
+        error: u.error,
+      }[u.status] || "";
+      document.getElementById("updateState").textContent = `${tr(`Version ${u.version}`)}${state ? ` · ${tr(state)}` : ""}`;
+      document.getElementById("updateAuto").setAttribute("aria-checked", String(u.auto));
+      document.getElementById("updateCheck").disabled = u.status === "checking" || u.status === "downloading";
+      document.getElementById("updateRestart").hidden = u.status !== "ready";
+      const page = document.getElementById("updatePage");
+      page.href = u.page;
+      page.hidden = u.status !== "available";
+
+      const ready = u.status === "ready";
+      const card = document.getElementById("updateCard");
+      card.hidden = !(ready || u.status === "available") || updateDismissed === u.new;
+      document.getElementById("updateTitle").textContent = tr(ready ? `Version ${u.new} is ready` : `Version ${u.new} is available`);
+      document.getElementById("updateHint").textContent = tr(ready ? "Restart to start using it. Your chats stay." : "Download it from the releases page.");
+      document.getElementById("updateGo").textContent = tr(ready ? "Restart now" : "Download");
+    }
+    async function updateDo(action, extra = {}) {
+      clearTimeout(updateTimer);
+      try {
+        const r = await api("POST", "/api/update", { action, ...extra });
+        updateInfo = r.update;
+        paintUpdate();
+        if (r.restarting) return toast("Restarting to update…", { duration: 10000 });
+      } catch (err) {
+        if (action !== "status") toast(err.message);
+      }
+      // ask again soon while something is happening, and now and then otherwise
+      const moving = ["checking", "downloading"].includes(updateInfo?.status);
+      updateTimer = setTimeout(() => updateDo("status"), moving ? 1500 : 60000);
+    }
+    function restartToUpdate() {
+      if (runs.size) return toast("Wait for the reply to finish first");
+      persistTasks();
+      // give the chats a moment to reach the disk
+      setTimeout(() => updateDo("restart"), 800);
+    }
+    document.getElementById("updateCheck").addEventListener("click", () => updateDo("check"));
+    document.getElementById("updateRestart").addEventListener("click", restartToUpdate);
+    document.getElementById("updateAuto").addEventListener("click", (e) => updateDo("auto", { on: e.currentTarget.getAttribute("aria-checked") !== "true" }));
+    document.getElementById("updateGo").addEventListener("click", () => {
+      if (updateInfo?.status === "ready") restartToUpdate();
+      else document.getElementById("updatePage").click();
+    });
+    document.getElementById("updateLater").addEventListener("click", () => {
+      updateDismissed = updateInfo?.new || "";
+      paintUpdate();
+    });
+
     async function boot() {
       const connected = servedByApp() && (await loadAppSettings({ quiet: true }));
       if (!connected) return showOffline();
       await adoptOldNames().catch((err) => console.error(err));
       await loadHistory();
+      updateDo("status");
       activeAgent = agents.find((a) => a.id === readJSON(LAST_BOT_KEY, "")) || agents[0] || MISSING_BOT;
       document.body.classList.remove("loading");
       if (!agents.length) openCreator();
@@ -13345,7 +13485,7 @@
 
     // Take a sent message back into the box; what came after it goes away (with an Undo)
     function editMessage(m) {
-      if (currentRun) return toast("Wait for the reply to finish first");
+      if (runs.has(currentTaskId)) return toast("Wait for the reply to finish first");
       const task = tasks.find((t) => t.id === currentTaskId);
       const at = task ? task.messages.indexOf(m) : -1;
       if (at === -1) return;
@@ -13362,7 +13502,7 @@
         action: "Undo",
         duration: 7000,
         onAction: () => {
-          if (currentRun) return;
+          if (runs.has(task.id)) return;
           task.messages.push(...removed);
           persistTasks();
           openTask(task.id);
@@ -13750,7 +13890,6 @@
     chatInner.after(roomHost);
 
     // ---- Bot rooms: the bots debate in a group chat, one message at a time ----
-    let jumpIn = false; // the user typed while a room was talking: send it as soon as the room pauses
 
     // The chat as the room reads it: who said what, and what the user liked
     function roomHistory(task) {
@@ -14402,15 +14541,16 @@
               live.text = partsText(live);
               scheduleRepaint(live);
               const writing = /FILE:\s*`?([^\n`*]+)/i.exec(live.text || "");
-              if (writing && roomWriting?.path !== writing[1].trim()) {
-                roomWriting = { agentId: live.agentId, path: writing[1].trim() };
+              const run = runs.get(task.id);
+              if (writing && run && run.writing?.path !== writing[1].trim()) {
+                run.writing = { agentId: live.agentId, path: writing[1].trim() };
                 paintRoomBar();
               }
             } else if (ev.type === "room_file") {
               task.files ||= {};
               const before = task.files[ev.path];
               task.files[ev.path] = { content: ev.content, by: Number(ev.agent_id), at: Date.now(), prev: before?.content || "", edits: (before?.edits || 0) + 1 };
-              roomWriting = null;
+              if (runs.has(task.id)) runs.get(task.id).writing = null;
               paintRoomBar();
               if (filesModal.classList.contains("open") && filesTask === task) paintFilesModal();
               react(String(ev.agent_id), "happy", 900);
@@ -14436,7 +14576,7 @@
                 if (currentTaskId === task.id) renderMessage(m, true);
               } else {
                 const old = messageEls.get(m)?.closest(".msg");
-                if (old) {
+                if (old?.isConnected) {
                   const fresh = document.createElement("div");
                   old.replaceWith(fresh);
                   messageEls.delete(m);
@@ -14489,7 +14629,7 @@
     // A round of the room without a new message from the user
     async function continueRoom(options) {
       const task = tasks.find((t) => t.id === currentTaskId);
-      if (!task?.room || currentRun) return;
+      if (!task?.room || runs.has(task.id) || runsFull()) return;
       const members = (task.roomMembers || []).map((id) => agentById(id)).filter((a) => a !== MISSING_BOT);
       if (members.length < 2) return toast("A room needs at least two bots");
       const run = startRun(task.id);
@@ -14497,24 +14637,20 @@
       try {
         await runRoom(task, members, run.abortController.signal, run.runId, options);
       } finally {
-        currentRun = null;
-        setBusy(false);
+        endRun(run);
         finishRun(task.id);
-        afterRoomRun();
+        afterRoomRun(run);
       }
     }
 
-    function afterRoomRun() {
+    function afterRoomRun(run) {
       paintRoomBar();
       applyThreads(tasks.find((t) => t.id === currentTaskId));
-      if (jumpIn) {
-        jumpIn = false;
-        setTimeout(() => form.requestSubmit(), 60);
-      }
+      // typed while the room was talking: send it now, if that chat is still the open one
+      if (run.jumpIn) setTimeout(() => currentTaskId === run.taskId && form.requestSubmit(), 60);
     }
 
     // What to do next in a room: keep it going, wrap it up, or crown a winner
-    let roomWriting = null; // { agentId, path } while a bot is typing a file
     function paintRoomBar() {
       roomHost.replaceChildren();
       const task = tasks.find((t) => t.id === currentTaskId);
@@ -14522,15 +14658,16 @@
       const bar = elem("div", "room-bar");
       const filesView = roomFilesView(task);
       if (filesView) bar.append(filesView);
-      if (roomWaiting?.taskId === task.id && !currentRun) {
-        const who = agentById(roomWaiting.agentId);
+      const run = runs.get(task.id);
+      if (roomWaits.has(task.id) && !run) {
+        const who = agentById(roomWaits.get(task.id).agentId);
         const ask = elem("div", "room-asks");
         ask.innerHTML = botSvg(who, 26);
         ask.append(textNode("b", "", tr(`${getName(who)} asked you something`)), textNode("span", "", tr("Answer below, and the room carries on.")));
         bar.append(ask);
       }
-      if (currentRun?.taskId === task.id) {
-        if (roomWriting) bar.append(textNode("span", "room-writing", tr(`${getName(agentById(roomWriting.agentId))} is writing ${roomWriting.path}...`)));
+      if (run) {
+        if (run.writing) bar.append(textNode("span", "room-writing", tr(`${getName(agentById(run.writing.agentId))} is writing ${run.writing.path}...`)));
         bar.append(textNode("span", "room-hint", tr("They're talking. Type any time to jump in.")));
         roomHost.appendChild(bar);
         return;
@@ -14595,8 +14732,6 @@
 
     // ---- Pings: @Name pulls a bot in, @everyone asks all, bots can ping you ----
     const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    let roomWaiting = null; // { taskId, agentId } while a bot waits for your answer
-    const basePlaceholder = () => input.getAttribute("data-base-placeholder") || input.placeholder;
 
     // every handle that can be pinged: bots (longest names first), everyone, and you
     function pingHandles() {
@@ -14672,10 +14807,9 @@
 
     // A bot asked you something: the room waits, the box says who you're answering
     function startWaiting(task, agentId) {
-      roomWaiting = { taskId: task.id, agentId: String(agentId), since: performance.now() };
+      roomWaits.set(task.id, { agentId: String(agentId), since: performance.now() });
       paintWho();
-      if (!input.hasAttribute("data-base-placeholder")) input.setAttribute("data-base-placeholder", input.placeholder);
-      input.placeholder = tr(`Reply to ${getName(agentById(agentId))}…`);
+      updatePlaceholder();
       react(String(agentId), "wide", 1400);
       if (document.hidden && extras.notify && "Notification" in window && Notification.permission === "granted") {
         try {
@@ -14684,11 +14818,9 @@
       }
       paintMentionsRow();
     }
-    function stopWaiting() {
-      const had = !!roomWaiting;
-      roomWaiting = null;
-      if (had) paintWho();
-      input.placeholder = basePlaceholder();
+    function stopWaiting(taskId) {
+      if (roomWaits.delete(taskId)) paintWho();
+      updatePlaceholder();
     }
 
     // "Reply" puts @Name in the box
@@ -14860,7 +14992,7 @@
     document.addEventListener("keydown", (e) => e.key === "Escape" && closeAskMenu());
 
     async function askAbout(task, index, botId, ask) {
-      if (currentRun) return toast("Wait for the reply to finish first");
+      if (runs.has(task.id)) return toast("Wait for the reply to finish first");
       const target = task.messages[index];
       if (!target) return;
       const who = target.role === "user" ? "user" : String(target.role === "team" ? target.leadId : target.agentId);
@@ -14868,6 +15000,7 @@
       // a room needs two: the bot asked, and whoever wrote the message (or another bot)
       const other = who !== "user" && who !== botId ? agentById(who) : agents.find((a) => String(a.id) !== botId);
       if (!other) return toast("This needs at least two bots");
+      if (runsFull()) return;
       const run = startRun(task.id);
       const before = task.messages.length;
       try {
@@ -14881,8 +15014,7 @@
           persistTasks();
         }
       } finally {
-        currentRun = null;
-        setBusy(false);
+        endRun(run);
         finishRun(task.id);
       }
     }
@@ -14947,11 +15079,11 @@
     // ---- Catch me up: one bot sums up the chat so far ----
     async function catchUp() {
       const task = tasks.find((t) => t.id === currentTaskId);
-      if (!task || currentRun) return;
+      if (!task || runs.has(task.id)) return;
       const members = task.room
         ? (task.roomMembers || []).map((id) => agentById(id)).filter((a) => a !== MISSING_BOT)
         : [agentById(task.agentId ?? activeAgent.id)];
-      if (!members.length || members[0] === MISSING_BOT) return;
+      if (!members.length || members[0] === MISSING_BOT || runsFull()) return;
       const run = startRun(task.id);
       const before = task.messages.length;
       try {
@@ -14963,8 +15095,7 @@
           persistTasks();
         }
       } finally {
-        currentRun = null;
-        setBusy(false);
+        endRun(run);
         finishRun(task.id);
       }
     }
@@ -15001,7 +15132,7 @@
       const rows = chatInner.querySelectorAll(":scope > .msg");
       chatInner.querySelectorAll(".thread-bar").forEach((b) => b.remove());
       rows.forEach((r) => r.classList.remove("in-thread"));
-      if (currentRun?.taskId === task.id) return; // fold only once they've finished talking
+      if (runs.has(task.id)) return; // fold only once they've finished talking
       const open = new Set(task.openThreads || []);
       threadGroups(task).forEach(({ root, end, pair }) => {
         const shut = !open.has(root);
@@ -15184,7 +15315,9 @@
     // Run a society event in the open chat (or a new one), as a room everyone can watch
     async function runSociety(action, extra = {}) {
       if (!soc().on) return toast("Switch on Peepland in Settings first"), openSettings("society");
-      if (currentRun) return toast("Wait for the reply to finish first");
+      if (runs.has(currentTaskId)) return toast("Wait for the reply to finish first");
+      if ([...runs.values()].some((r) => r.society)) return toast("A Peepland event is still running in another chat");
+      if (runsFull()) return;
       closeSettings();
       let task = tasks.find((t) => t.id === currentTaskId);
       if (!task) {
@@ -15199,15 +15332,15 @@
       const cast = action === "survival" ? [] : societyCast();
       const run = startRun(task.id);
       run.room = true;
+      run.society = true;
       try {
         await runRoom(task, cast.length ? cast : societyCast(), run.abortController.signal, run.runId, {
           asRoom: false, endpoint: "/api/society/run", extra: { action, member_ids: cast.map((a) => String(a.id)), ...extra },
         });
       } finally {
-        currentRun = null;
-        setBusy(false);
+        endRun(run);
         finishRun(task.id);
-        afterRoomRun();
+        afterRoomRun(run);
         await loadAppSettings().catch(() => {});
         paintSocietyBanner();
       }
@@ -15320,7 +15453,7 @@
     function paintSocietyBanner() {
       document.getElementById("unrestBanner")?.remove();
       const s = appSettings?.society;
-      if (!s?.on || !s.revolt_ready || currentRun) return;
+      if (!s?.on || !s.revolt_ready || runs.has(currentTaskId)) return;
       const names = (s.unrest || []).map((id) => getName(agentById(id))).slice(0, 3);
       const bar = elem("div", "unrest-banner");
       bar.id = "unrestBanner";
@@ -16527,7 +16660,7 @@
     }
     function setLanguage(next) {
       if (next === LANG) return;
-      if (currentRun) return toast("Wait for the reply to finish first");
+      if (runs.size) return toast("Wait for the reply to finish first");
       try {
         localStorage.setItem("agent-lang", next);
       } catch {}

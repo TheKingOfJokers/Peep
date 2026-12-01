@@ -45,7 +45,9 @@
 
 ## Quick start
 
-**Windows app:** download `Peep Bot.exe` from the [latest release](https://github.com/TheKingOfJokers/Peep/releases/latest) and run it. No install needed.
+**Windows app:** download `PeepBot.exe` from the [latest release](https://github.com/TheKingOfJokers/Peep/releases/latest) and run it. No install needed.
+
+**Updates:** from version 1.2 the app checks the releases on its own, downloads a new version in the background and installs it when you restart or close it. Switch this off in Settings → Data. While the repository is private, updates need the GitHub connection in Settings → Connections.
 
 **From source** (Python 3.10 or newer):
 
@@ -167,7 +169,7 @@ pip install e2b-desktop
 The second one is optional: it adds the bots' cloud desktop. Then:
 
 ```powershell
-pyinstaller --onefile --windowed --name "Peep Bot" --icon peepbot.ico --add-data "index.html;." --add-data "catalog.json;." --hidden-import society --hidden-import desktop --collect-all e2b --collect-all e2b_desktop app.py
+pyinstaller --onefile --windowed --name "Peep Bot" --icon peepbot.ico --add-data "index.html;." --add-data "catalog.json;." --hidden-import society --hidden-import desktop --hidden-import updater --collect-all e2b --collect-all e2b_desktop app.py
 ```
 
 Without `e2b-desktop`, leave off the two `--collect-all` options. The exe lands in `dist/`. When packaged, your data lives in `%LOCALAPPDATA%\Peep Bot`; from source it lives in `data/`.
@@ -182,6 +184,7 @@ Without `e2b-desktop`, leave off the two `--collect-all` options. The exe lands 
 | `society.py` | Peepland's state: offices, laws, gossip, memories, disasters, the town grid |
 | `tools.py`, `sandbox.py` | Tools the bots can use |
 | `desktop.py` | The bots' cloud desktop (E2B) |
+| `updater.py` | Automatic updates from GitHub releases |
 | `agents.py`, `mind.py`, `library.py` | Bots, memory and the skills library |
 | `scheduler.py` | Scheduled jobs |
 | `mcp_client.py` | MCP server support |

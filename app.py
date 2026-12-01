@@ -53,6 +53,7 @@ import sandbox
 import scheduler
 import society
 import tools
+import updater
 from agents import Agent, Hub
 from library import Library, parse as parse_skill
 from mind import Mind, MindError
@@ -261,6 +262,7 @@ def _default_settings() -> dict:
         "ask_rules": {},  # kind of action -> "auto" | "ask" | "never"; empty follows approval_mode
         "initiative": normalize_initiative({}),  # bots suggesting work on their own
         "brief": normalize_brief({}),  # the optional morning brief
+        "auto_update": True,  # fetch new versions in the background and install them on restart
         "team": normalize_team({}, {}),
     }
 
@@ -431,7 +433,7 @@ def load_settings() -> dict:
     for key in (
         "workspace", "recent_workspaces", "approval_mode", "disabled_tools", "e2b_api_key", "search_api_key",
         "mcp_servers", "skills_off", "schedules", "council", "council_score", "council_memory", "backup", "pc_access", "relationships", "society",
-        "ask_rules", "initiative", "brief", "github",
+        "ask_rules", "initiative", "brief", "github", "auto_update",
     ):
         if key in data:
             base[key] = data[key]
@@ -5371,6 +5373,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/initiative": self._initiative,
             "/api/brief": self._brief,
             "/api/cancel": self._cancel,
+            "/api/update": self._update,
             "/api/approve": self._approve,
             "/api/council/vote": self._council_vote,
             "/api/pick-folder": self._pick_folder,
@@ -5877,6 +5880,36 @@ class Handler(BaseHTTPRequestHandler):
                     shutil.rmtree(folder, ignore_errors=True)
             SETTINGS_FILE.unlink(missing_ok=True)
         self._send_json({"ok": True})
+
+    def _update(self, body: dict) -> None:
+        """The updates card: where things stand, check now, switch automatic updates, or restart."""
+        action = str(body.get("action") or "status")
+        if action == "auto":
+            with _settings_lock:
+                settings = load_settings()
+                settings["auto_update"] = body.get("on") is True
+                save_settings(settings)
+            if settings["auto_update"] and UPDATER.can_install:
+                threading.Thread(target=UPDATER.check, daemon=True).start()
+        elif action == "check":
+            # downloading can take minutes: answer now, the page keeps asking how far it is
+            looking = threading.Thread(target=UPDATER.check, daemon=True)
+            looking.start()
+            looking.join(4)
+        elif action == "restart":
+            with _active_runs_lock:
+                busy = bool(_active_runs)
+            if busy:
+                return self._error("Bots are still working. Restart when they finish.")
+            try:
+                UPDATER.install()
+                UPDATER.relaunch()
+            except (updater.UpdateError, OSError) as e:
+                return self._error(str(e))
+            self._send_json({"update": UPDATER.public(), "restarting": True})
+            threading.Timer(0.6, quit_app).start()
+            return
+        self._send_json({"update": UPDATER.public()})
 
     def _cancel(self, body: dict) -> None:
         ok = cancel_run(str(body.get("run_id") or ""))
@@ -6684,6 +6717,44 @@ def serve() -> ThreadingHTTPServer:
 
 
 APP_WINDOW = None  # the app's own window, when it has one
+
+
+def _update_token() -> str:
+    with _settings_lock:
+        return gh_settings(load_settings())["token"]
+
+
+def _auto_update() -> bool:
+    with _settings_lock:
+        return load_settings()["auto_update"] is not False
+
+
+UPDATER = updater.Updater(DATA_DIR / "updates", FROZEN, _update_token, _auto_update)
+
+
+def quit_app() -> None:
+    """Close the app so an installed update can take its place."""
+    def give_up():  # the window or a stuck thread didn't let go: leave anyway
+        MCP.close()
+        os._exit(0)
+
+    timer = threading.Timer(8 if APP_WINDOW else 0.2, give_up)
+    timer.daemon = True
+    timer.start()
+    if APP_WINDOW:
+        APP_WINDOW.destroy()
+
+
+def serve_after_update() -> ThreadingHTTPServer:
+    """The version that just installed itself waits for the old one to close."""
+    deadline = time.time() + 40
+    while True:
+        try:
+            return serve()
+        except OSError:
+            if time.time() > deadline:
+                raise
+            time.sleep(0.5)
 CORNER_RADIUS = 12  # rounded window corners, in screen pixels at 100%
 
 
@@ -6851,7 +6922,7 @@ def main() -> None:
     except OSError as e:
         print(f"Couldn't copy the earlier settings ({e}).")
     try:
-        server = serve()
+        server = serve_after_update() if "--after-update" in sys.argv else serve()
     except OSError:
         server = None  # port busy: Peep Bot is most likely already running, so just show it
         print(f"Peep Bot is already running at {APP_URL}")
@@ -6859,6 +6930,7 @@ def main() -> None:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         SCHEDULER.start()  # only the copy that owns the port keeps the clock
         warm_up()
+        UPDATER.start()
         print(f"Peep Bot is running at {APP_URL}  (Ctrl+C to stop)")
 
     try:
@@ -6890,6 +6962,7 @@ def main() -> None:
             SCHEDULER.stop()
             MCP.close()
             server.shutdown()
+            UPDATER.finish()
 
 
 if __name__ == "__main__":
