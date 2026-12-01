@@ -1958,7 +1958,7 @@
     .town-scene { height: auto; aspect-ratio: 12 / 5; background: #76be79; }
     .town-bg .tile-new { transform-box: fill-box; transform-origin: center; animation: tilePop .5s var(--spring) both; }
     @keyframes tilePop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
-    .town-bg .grid-lines { stroke: rgb(0 0 0 / .07); stroke-width: 1; fill: none; pointer-events: none; }
+    .town-bg .grid-lines { stroke: rgb(0 0 0 / .16); stroke-width: 1.5; fill: none; pointer-events: none; }
     .town-bg .lamp-glow { fill: #fff3c4; }
     .town-scene.night .town-bg { filter: brightness(.62) saturate(.85); }
     .town-scene.night .town-bg .lamp-glow, .town-scene.d-blackout .town-bg .lamp-glow { fill: #ffd76a; }
@@ -2288,9 +2288,6 @@
       <div class="town-body">
         <div class="town-scene" id="townScene">
           <svg class="town-bg" id="townGrid" viewBox="0 0 960 400" preserveAspectRatio="xMidYMid meet" aria-label="The Peepland town map"></svg>
-          <div class="town-bunting" aria-hidden="true"></div>
-          <div class="town-rain" aria-hidden="true"></div>
-          <div class="town-dark" aria-hidden="true"></div>
           <div class="town-sign" id="townSign" hidden></div>
           <div class="town-you" id="townYou" hidden>You</div>
           <div class="town-walkers" id="townWalkers"></div>
@@ -14438,7 +14435,7 @@
       weather.classList.toggle("bad", !!d && d.kind !== "festival");
       const sign = document.getElementById("townSign");
       const signText = { scandal: "SCANDAL!", festival: "FESTIVAL TODAY", blight: "COIN BLIGHT", storm: "STORM WARNING", heatwave: "TOO HOT", blackout: "BLACKOUT" }[d?.kind] || "";
-      sign.hidden = !signText;
+      sign.hidden = true;
       sign.textContent = signText;
       const leader = s.on ? s.offices?.leader : "";
       const cast = townCast();
@@ -14865,53 +14862,13 @@
     let buildTimer = 0;
     let tickTimer = 0;
     const ROOFS = ["#e0705a", "#6c8fd6", "#c98ad8", "#e8a317"];
+    // each cell is one flat colour; the letter only says which
+    const CELL = {
+      ".": "#7cc47f", "~": "#5aa9e6", "=": "#d9c9a3", s: "#ecd9a0", T: "#3f8f4a", f: "#ec4899", h: "#e0705a",
+      H: "#8a8f98", g: "#a07c4f", r: "#9aa0a6", b: "#b08a5b", m: "#e8a317", l: "#ffd76a",
+    };
     function tileSvg(c, x, y, cls) {
-      const X = x * 40;
-      const Y = y * 40;
-      const grass = (x + y) % 2 ? "#7cc47f" : "#75bd78";
-      const base = `<rect x="${X}" y="${Y}" width="40" height="40" fill="${grass}"/>`;
-      let art;
-      switch (c) {
-        case "~":
-          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#5aa9e6"/><path d="M${X + 7} ${Y + 18}q6-5 12 0t12 0M${X + 4} ${Y + 29}q6-5 12 0t12 0" stroke="#a8d6f7" stroke-width="2" fill="none" stroke-linecap="round"/>`;
-          break;
-        case "=":
-          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#d9c9a3"/><rect x="${X + 6}" y="${Y + 19}" width="10" height="2" fill="#c4b38a"/><rect x="${X + 24}" y="${Y + 19}" width="10" height="2" fill="#c4b38a"/>`;
-          break;
-        case "s":
-          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#ecd9a0"/>`;
-          break;
-        case "g":
-          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#a07c4f"/>` + [8, 19, 30].map((r) => `<rect x="${X + 4}" y="${Y + r}" width="32" height="4" rx="2" fill="#86c46a"/>`).join("");
-          break;
-        case "T":
-          art = base + `<rect x="${X + 18}" y="${Y + 22}" width="4" height="13" fill="#8b5e3c"/><circle cx="${X + 20}" cy="${Y + 18}" r="12" fill="#4f9e57"/>`;
-          break;
-        case "f":
-          art = base + [[10, 12, "#ec4899"], [27, 10, "#ffd34d"], [16, 27, "#ffffff"], [31, 26, "#c98ad8"]].map(([a, b, col]) => `<circle cx="${X + a}" cy="${Y + b}" r="3.5" fill="${col}"/>`).join("");
-          break;
-        case "h":
-          art = base + `<rect x="${X + 8}" y="${Y + 18}" width="24" height="18" fill="#f6efe3"/><path d="M${X + 4} ${Y + 20}L${X + 20} ${Y + 6}L${X + 36} ${Y + 20}z" fill="${ROOFS[(x * 7 + y * 3) % ROOFS.length]}"/><rect x="${X + 17}" y="${Y + 26}" width="6" height="10" fill="#9b6b45"/>`;
-          break;
-        case "H":
-          art = base + `<rect x="${X + 4}" y="${Y + 17}" width="32" height="20" fill="#fff8ea"/><path d="M${X + 1} ${Y + 18}L${X + 20} ${Y + 4}L${X + 39} ${Y + 18}z" fill="#8a8f98"/><rect x="${X + 8}" y="${Y + 21}" width="3" height="16" fill="#e1d6c0"/><rect x="${X + 29}" y="${Y + 21}" width="3" height="16" fill="#e1d6c0"/><rect x="${X + 17}" y="${Y + 26}" width="6" height="11" fill="#9b6b45"/>`;
-          break;
-        case "r":
-          art = base + `<path d="M${X + 8} ${Y + 31}L${X + 13} ${Y + 15}L${X + 25} ${Y + 11}L${X + 33} ${Y + 22}L${X + 31} ${Y + 32}z" fill="#9aa0a6"/>`;
-          break;
-        case "b":
-          art = `<rect x="${X}" y="${Y}" width="40" height="40" fill="#5aa9e6"/><rect x="${X}" y="${Y + 11}" width="40" height="18" fill="#b08a5b"/>` + [8, 18, 28].map((a) => `<rect x="${X + a}" y="${Y + 11}" width="2" height="18" fill="#94714a"/>`).join("");
-          break;
-        case "m":
-          art = base + `<rect x="${X + 8}" y="${Y + 22}" width="24" height="13" fill="#f6efe3"/>` + [0, 1, 2, 3].map((i) => `<rect x="${X + 6 + i * 7}" y="${Y + 12}" width="7" height="9" fill="${i % 2 ? "#ffffff" : "#e0705a"}"/>`).join("");
-          break;
-        case "l":
-          art = base + `<rect x="${X + 19}" y="${Y + 13}" width="2.5" height="22" fill="#555"/><circle class="lamp-glow" cx="${X + 20.2}" cy="${Y + 11}" r="4.5"/>`;
-          break;
-        default:
-          art = base;
-      }
-      return cls ? `<g class="${cls}">${art}</g>` : art;
+      return `<rect${cls ? ` class="${cls}"` : ""} x="${x * 40}" y="${y * 40}" width="40" height="40" fill="${CELL[c] || CELL["."]}"/>`;
     }
     function paintGrid() {
       const grid = townS().grid;
@@ -14931,7 +14888,7 @@
       const legend = document.getElementById("buildLegend");
       if (!legend.textContent) {
         legend.textContent = "PUT tile x y · LINE tile x1 y1 x2 y2 · RECT tile x1 y1 x2 y2 · SAY words\n" +
-          ". grass  ~ water  = road  s sand  T tree  f flowers  h house  H hall  g farm  r rock  b bridge  m market  l lamp\nx 0-23, y 0-9";
+          ". grass  ~ water  = road  s sand  T tree  f flowers  h house  H hall  g farm  r rock  b bridge  m market  l lamp\nEach is one colour on the grid. x 0-23, y 0-9";
         legend.style.whiteSpace = "pre-wrap";
       }
       const log = document.getElementById("buildLog");
