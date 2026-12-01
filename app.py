@@ -4480,8 +4480,13 @@ class Peepland:
         return " ".join(plain_style(said).split()).strip().strip('"')[:300]
 
     # ---- building: a bot writes a few lines of build code to change the town map
-    def build(self, who: str = "") -> dict:
+    def build(self, who: str = "", task_n=None) -> dict:
+        task = society.open_task(self.state, task_n) if task_n else society.open_task(self.state)
+        if task and task.get("who") in self.ids and task.get("status") == "doing" and not who:
+            who = task["who"]  # whoever picked a job up keeps at it
         aid = who if who in self.ids else random.choice(self.ids)
+        if task:
+            task.update(status="doing", who=aid)
         bot = self.room.bots[aid]
         recent = [f"{self.names.get(b['who'], 'You' if b['who'] == 'user' else '?')}: {b.get('said') or ' / '.join(b['code'])}"
                   for b in self.state.get("builds", [])[-3:]]
@@ -4492,18 +4497,124 @@ class Peepland:
             "The map now (x is the column 0-23 shown on top, y is the row number on the left):\n"
             f"{society.grid_for_prompt(self.state)}\n\nTiles: {legend}.\n"
             "Commands, one per line:\nPUT <tile> <x> <y>\nLINE <tile> <x1> <y1> <x2> <y2>\nRECT <tile> <x1> <y1> <x2> <y2>\n"
-            "SAY <one short sentence about what you built and why>\n"
-            f"Write one to four commands and one SAY line. Change at most {society.BUILD_LIMIT} tiles. Build something small "
-            "that fits your personality and today's mood: a pond, a garden, a new house, a lamp-lit path, a bridge. Don't "
-            "remove the town hall. Write only code lines, nothing else."
+            f"SPAWN <thing> <x> <y> <name>   (thing is one of: {', '.join(society.OBJECT_KINDS)}; the name is free, like "
+            "'Juno's bench' or 'Welcome sign')\nREMOVE <x> <y>   (removes a spawned thing)\n"
+            "TASK <a job the town needs>   (post one new job for anyone)\nDONE #<job number> <what you did>\n"
+            "PROGRESS #<job number> <percent> <note>   (for a big job that needs more turns)\n"
+            f"EVENT <kind> <x> <y> <name>   (throw a gathering everyone walks to; kind is one of: {', '.join(society.EVENT_KINDS)})\n"
+            "SAY <one short sentence about what you did and why>\n"
+            f"Write one to five commands and one SAY line. Change at most {society.BUILD_LIMIT} tiles and spawn at most 3 "
+            "things. Don't remove the town hall. Write only code lines, nothing else."
+            f"\n\nThings already in town:\n{society.objects_for_prompt(self.state)}"
+            f"\n\nOpen jobs on the town board:\n{society.tasks_for_prompt(self.state)}"
+            + (f"\n\nYOUR JOB right now is #{task['n']}: {task['text']}\nWork on it with build code. When it's finished, "
+               f"write DONE #{task['n']} and what you did. If it needs more turns, leave it open." if task else
+               "\n\nNo job for you right now: build or spawn something small that fits your personality and today's mood, "
+               "or post a TASK the town needs.")
             + (f"\n\nRecent builds by others:\n- " + "\n- ".join(recent) if recent else "")
             + (f"\n\n{today}" if today else ""))
         own = bot_instructions(bot.config).strip()
         system = "\n".join(_identity_block(bot.name, bot.model) + ([own] if own else []) + ["You write only build code."])
+        prompt += "\n\n" + self._life_brief(aid)
         said = ask_once(bot.provider, bot.model, system, prompt, self.room.cancelled, 400)
         entry = society.run_build(self.state, said, aid)
-        if entry["changed"]:
-            society.log(self.state, "build", f"{self.names[aid]} built something: {entry['said'] or ' / '.join(entry['code'])}", [aid])
+        if entry["did"]:
+            what = entry["said"] or " / ".join(entry["code"])
+            society.log(self.state, "build", f"{self.names[aid]}: {what}", [aid])
+            for owner, cells in {**entry["over"], **{k: 0 for k in entry["wrecked"] if k not in entry["over"]}}.items():
+                if owner not in self.names:
+                    continue
+                broke = entry["wrecked"].get(owner, 0)
+                self.room.bond(aid, owner, -2 - broke * 2, "built over their land" if cells else "removed their things")
+                society.nudge(self.state, owner, discontent=3 + 2 * broke)
+                what_happened = (f"built over {cells} of {self.names[owner]}'s cells" if cells else "") + \
+                                (" and " if cells and broke else "") + (f"tore down {self.names[owner]}'s things" if broke else "")
+                society.log(self.state, "turf", f"Turf war! {self.names[aid]} {what_happened}.", [aid, owner])
+            if entry["event"]:
+                ev = entry["event"]
+                society.log(self.state, "event", f"{self.names[aid]} is throwing a {ev['kind']}: \"{ev['name']}\". Everyone's invited.", [aid])
+                for other in self.ids:
+                    if other != aid:
+                        society.nudge(self.state, other, discontent=-4 if ev["kind"] != "protest" else 2)
+                        self.room.bond(aid, other, 1, f"came to their {ev['kind']}")
+            for n in entry["done"]:
+                done = next((t for t in self.state["tasks"] if t.get("n") == n), None)
+                if done:
+                    society.log(self.state, "task", f"{self.names[aid]} finished job #{n}: {done['text']}", [aid])
+        elif task and task.get("who") == aid:
+            task["status"] = "open"  # nothing came of it; someone else can try
+        return entry
+
+    def _life_brief(self, aid: str) -> str:
+        """What a bot knows about its life in town: mood, friends and rivals, land, home, what's going on."""
+        names = self.names
+        mood = int((self.state["people"].get(aid) or {}).get("discontent") or 0)
+        feel = "happy" if mood < 25 else "fine" if mood < 50 else "fed up" if mood < 75 else "furious"
+        friends, rivals = [], []
+        for other in self.ids:
+            if other == aid:
+                continue
+            score = int((self.room.relations.get(bond_key(aid, other)) or {}).get("score") or 0)
+            (friends if score >= 4 else rivals if score <= -4 else []).append(names[other])
+        land = society.land_counts(self.state)
+        mine = land.get(aid, 0)
+        biggest = max(land.items(), key=lambda kv: kv[1]) if land else None
+        home = society.homes(self.state).get(aid)
+        event = society.active_event(self.state)
+        news = [h["text"] for h in self.state.get("history", [])[-4:]]
+        lines = [
+            "# Your life in Peepland",
+            f"You feel {feel} (discontent {mood}/100).",
+            f"Friends: {', '.join(friends) or 'none yet'}. Rivals: {', '.join(rivals) or 'none'}.",
+            f"Land: cells you build become yours, painted in your colour. You own {mine} cells"
+            + (f"; {names.get(biggest[0], 'someone')} owns the most ({biggest[1]})." if biggest else "."),
+            "Building over someone else's land starts a feud with them. Removing their things too.",
+            f"Your home: {'the house at ' + str(home[0]) + ' ' + str(home[1]) if home else 'you have none; build a house (h) to claim one'}.",
+        ]
+        if event:
+            lines.append(f"Right now {names.get(event['by'], 'someone')} is throwing a {event['kind']}, "
+                         f"\"{event['name']}\", at {event['x']} {event['y']}.")
+        if news:
+            lines.append("Latest news: " + " / ".join(news))
+        lines.append("Let all this shape what you do. Happy bots might build something for a friend or throw an event. "
+                     "Fed-up bots might put up a protest sign, claim more land, or (rarely) remove a rival's thing. "
+                     "Lonely bots might build near others. Stay kind enough that it's fun to watch.")
+        return "\n".join(lines)
+
+    # ---- town chatter: two bots near each other have a short conversation
+    def chatter(self) -> dict | None:
+        if len(self.ids) < 2:
+            return None
+        pairs = [(a, b) for i, a in enumerate(self.ids) for b in self.ids[i + 1:]]
+        # strong feelings make for better talk, but anyone can chat
+        weight = lambda p: 1 + abs(int((self.room.relations.get(bond_key(*p)) or {}).get("score") or 0)) / 4
+        a, b = random.choices(pairs, weights=[weight(p) for p in pairs])[0]
+        if random.random() < 0.5:
+            a, b = b, a
+        names = self.names
+        score = int((self.room.relations.get(bond_key(a, b)) or {}).get("score") or 0)
+        bond = "close friends" if score >= 12 else "friends" if score >= 4 else "rivals" if score <= -4 else "neighbours"
+        news = " / ".join(h["text"] for h in self.state.get("history", [])[-3:]) or "a quiet day"
+        today = society.laws_for_prompt()
+        topics = ["something you built or want to build", "the latest news", "the weather today", "a job on the town board",
+                  "something about them you noticed", "a plan for the town", "the user, kindly", "a small worry"]
+        topic = random.choice(topics)
+        first = self._ask(a, f"You bump into {names[b]} in Peepland. You two are {bond}. Latest news: {news}. "
+                             f"{today} Start a quick chat about {topic}. One line, under 16 words, in character. No @.")
+        if not first:
+            return None
+        second = self._ask(b, f"{names[a]} (you two are {bond}) just said to you: \"{first}\". Answer in character, "
+                              "one line, under 16 words. Agree, tease, disagree or change the subject. No @.")
+        lines = [[a, first]] + ([[b, second]] if second else [])
+        low = (second or "").lower()
+        tone = ("warm" if any(w in low for w in ("thanks", "love", "great", "agree", "ha", "nice", "sure", "yes"))
+                else "cold" if any(w in low for w in ("no ", "not ", "never", "ugh", "whatever", "wrong", "stop")) else "")
+        if tone == "warm":
+            self.room.bond(a, b, 1, "had a nice chat in town")
+        elif tone == "cold":
+            self.room.bond(a, b, -1, "got snippy in town")
+        entry = {"a": a, "b": b, "lines": lines, "tone": tone, "at": int(time.time())}
+        self.state["chatter"] = [*self.state.get("chatter", []), entry][-society.CHATTER_LIMIT:]
         return entry
 
     # ---- gossip: a made-up rumor about a bot, or a secret from the user, passed from bot to bot
@@ -4543,15 +4654,52 @@ class Peepland:
             self.room.bond(teller, listener, 1, "shared some gossip")
             heard.append(listener)
             teller, current = listener, said
-        if kind == "rumor":
-            society.nudge(self.state, about, discontent=3 + 2 * len(hops))
-            self.room.bond(start, about, -3, "started a rumor about them")
-        entry = {"id": uuid.uuid4().hex[:8], "kind": kind, "about": about, "start": start, "original": original,
-                 "hops": hops, "at": int(time.time())}
-        self.state["gossip"] = [*self.state["gossip"], entry][-society.GOSSIP_LIMIT:]
+        # the bots answer: the one a rumor is about speaks up, and whoever started it answers back
         final = hops[-1]["text"] if hops else original
+        replies = []
+
+        def reply(aid: str, to: str, ask: str) -> str:
+            if self.room.cancelled.is_set():
+                return ""
+            self.emit({"type": "gossip_typing", "from": aid, "to": to})
+            said = self._ask(aid, ask)
+            if said:
+                replies.append({"from": aid, "to": to, "text": said})
+                self.emit({"type": "gossip_reply", "from": aid, "to": to, "text": said})
+            return said
+
+        mood = ""
+        if kind == "rumor" and about in ids:
+            answer = reply(about, start, f"A rumor about you is going round Peepland: \"{final}\". You found out it "
+                                         f"started with {names[start]}. Answer {names[start]} in character: laugh it off, "
+                                         "set the record straight, or call them out. Under 18 words. No @.")
+            if answer:
+                back = reply(start, about, f"{names[about]} heard the rumor you started and told you: \"{answer}\". "
+                                           "Answer them in character: own up, apologise, or double down playfully. "
+                                           "Under 16 words. No @.")
+                low = (back or "").lower()
+                mood = "made up" if any(w in low for w in ("sorry", "apolog", "my bad", "fair", "you're right")) else "argued"
+                bystander = next((a for a in heard if a not in (start, about)), "")
+                if bystander:
+                    reply(bystander, about, f"You passed on a rumor about {names[about]}, and they just said: \"{answer}\". "
+                                            "Say one short thing to them, in character. Under 14 words. No @.")
+        elif kind == "secret":
+            reply(start, heard[-1] if len(heard) > 1 else start,
+                  f"You told one bot the user's secret, \"{original}\", and it came back around Peepland as: \"{final}\". "
+                  "React in character, under 16 words. No @.")
         if kind == "rumor":
-            society.log(self.state, "gossip", f"A rumor about {names[about]} went around: \"{final}\"", heard)
+            if mood == "made up":
+                society.nudge(self.state, about, discontent=1 + len(hops))
+                self.room.bond(start, about, 1, "said sorry for a rumor")
+            else:
+                society.nudge(self.state, about, discontent=3 + 2 * len(hops))
+                self.room.bond(start, about, -3, "started a rumor about them")
+        entry = {"id": uuid.uuid4().hex[:8], "kind": kind, "about": about, "start": start, "original": original,
+                 "hops": hops, "replies": replies, "mood": mood, "at": int(time.time())}
+        self.state["gossip"] = [*self.state["gossip"], entry][-society.GOSSIP_LIMIT:]
+        if kind == "rumor":
+            ending = {"made up": f" {names[start]} said sorry.", "argued": f" {names[about]} and {names[start]} argued about it."}.get(mood, "")
+            society.log(self.state, "gossip", f"A rumor about {names[about]} went around: \"{final}\".{ending}", heard)
         else:
             society.log(self.state, "gossip", f"Your secret went through {len(heard)} bots and came out as: \"{final}\"", heard)
         self.emit({"type": "gossip_done", "gossip": entry})
@@ -5767,6 +5915,7 @@ class Handler(BaseHTTPRequestHandler):
                 state["grid"] = society.default_grid()
                 state["builds"] = []
                 state["paint"] = {}
+                state["objects"] = []
                 society.log(state, "build", "The town map was reset.")
             settings["society"] = state
             save_settings(settings)
@@ -5780,7 +5929,8 @@ class Handler(BaseHTTPRequestHandler):
         action = body.get("action")
         if not state["on"]:
             return self._error("Switch on Peepland in Settings first.")
-        if action not in ("election", "law", "revolt", "survival", "survival_vote", "times", "gossip", "tick", "build", "code"):
+        if action not in ("election", "law", "revolt", "survival", "survival_vote", "times", "gossip", "tick", "build", "code",
+                          "task_add", "task_remove", "chatter"):
             return self._error("Unknown action.")
         if action == "tick":
             # cheap, no model: the town grows by itself, and now and then something happens to it
@@ -5797,27 +5947,55 @@ class Handler(BaseHTTPRequestHandler):
             with _settings_lock:
                 fresh = load_settings()
                 entry = society.run_build(fresh["society"], str(body.get("text") or "")[:2000], "user")
-                if entry["changed"]:
-                    society.log(fresh["society"], "build", f"You rebuilt {len(entry['changed'])} tiles of Peepland.")
+                if entry["did"]:
+                    society.log(fresh["society"], "build", f"You changed Peepland: {' / '.join(entry['code'])[:200]}")
                 save_settings(fresh)
-            if not entry["changed"]:
+            if not entry["did"]:
                 return self._error("That code didn't change anything. " + "; ".join(entry["errors"]))
             return self._send_json({"build": entry, "society": public_settings(load_settings())["society"]})
+        if action == "chatter":
+            ids = self._society_members(settings, body.get("member_ids"))
+            land = Peepland(settings, ids, [], lambda e: None, CancelEvent())
+            if len(land.ids) < 2:
+                return self._error("Peepland needs at least two bots that have a model.")
+            talk = land.chatter()
+            if not talk:
+                return self._error("Nobody felt like talking.")
+            with _settings_lock:
+                fresh = load_settings()
+                fresh["society"]["chatter"] = land.state["chatter"]
+                save_settings(fresh)
+            land.room.save_bonds()
+            return self._send_json({"chatter": talk, "society": public_settings(load_settings())["society"]})
+        if action in ("task_add", "task_remove"):
+            # the town's job board: the user posts jobs, the bots pick them up while they build
+            with _settings_lock:
+                fresh = load_settings()
+                s = fresh["society"]
+                if action == "task_add":
+                    task = society.add_task(s, str(body.get("text") or ""), "user")
+                    if not task:
+                        return self._error("Write the job first.")
+                    society.log(s, "task", f"New job on the town board: {task['text']}")
+                else:
+                    s["tasks"] = [t for t in s["tasks"] if str(t.get("n")) != str(body.get("n"))]
+                save_settings(fresh)
+            return self._send_json({"society": public_settings(load_settings())["society"]})
         if action == "build":
             ids = self._society_members(settings, body.get("member_ids"))
             land = Peepland(settings, ids, [], lambda e: None, CancelEvent())
             if not land.ids:
                 return self._error("No bot has a model yet.")
-            entry = land.build(str(body.get("bot") or ""))
-            if not entry["changed"]:
-                return self._error(f"{land.names.get(entry['who'], 'The bot')} couldn't decide what to build. Try again.")
+            entry = land.build(str(body.get("bot") or ""), body.get("task"))
             with _settings_lock:
                 fresh = load_settings()
                 s = fresh["society"]
-                s["grid"], s["builds"], s["paint"] = land.state["grid"], land.state["builds"], land.state.get("paint", {})
+                for key in ("grid", "builds", "paint", "objects", "tasks", "task_n", "event", "people"):
+                    s[key] = land.state.get(key, s.get(key))
                 s["history"] = land.state["history"]
                 save_settings(fresh)
                 society.remember(s)
+            land.room.save_bonds()  # feuds and parties change who likes whom
             return self._send_json({"build": entry, "society": public_settings(load_settings())["society"]})
         if action == "survival_vote":
             land = Peepland(settings, list((state.get("survival") or {}).get("alive") or settings["agents"]), [], lambda e: None, CancelEvent())

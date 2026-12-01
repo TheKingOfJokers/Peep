@@ -1984,6 +1984,38 @@
     .build-legend { font-family: var(--mono); font-size: 11.5px; line-height: 1.5; }
     .build-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     @media (max-width: 760px) { .build-wrap { grid-template-columns: 1fr; } }
+
+    .town-bg .thing { pointer-events: auto; cursor: default; }
+    .town-bg .thing-detail { fill: var(--card); }
+    .job-add { display: flex; gap: 8px; }
+    .job-add input { flex: 1; }
+    .job-list { display: flex; flex-direction: column; gap: 6px; }
+    .job { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--soft); font-size: 13px; }
+    .job .bot { width: 22px; height: 22px; }
+    .job-dot { width: 22px; height: 22px; border-radius: 7px; border: 2px dashed var(--line-2); }
+    .job small { display: block; color: var(--muted); font-size: 12px; }
+    .job.done b { text-decoration: line-through; color: var(--muted); font-weight: 500; }
+    .job-actions { display: flex; gap: 4px; }
+    .job-actions .room-btn { height: 28px; padding: 0 10px; font-size: 12px; }
+    .gossip-step.reply { padding-inline-start: 14px; border-inline-start: 2px solid var(--line-2); }
+    .gossip-mood { font-size: 12px; color: var(--muted); }
+
+    .town-feed { position: absolute; left: 10px; bottom: 10px; z-index: 9; display: flex; flex-direction: column; gap: 4px; max-width: min(360px, 60%); pointer-events: none; }
+    .feed-item { padding: 5px 9px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); color: var(--ink-2); font-size: 11.5px; line-height: 1.35; box-shadow: var(--pop); opacity: .94; animation: popIn .3s var(--spring) both; }
+    .feed-item b { color: var(--ink); font-weight: 650; }
+    .feed-item.turf { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+    .feed-item.event { border-color: color-mix(in srgb, var(--focus) 40%, var(--line)); }
+    .town-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+    .turf-who { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; }
+    .turf-who .bot { width: 22px; height: 22px; }
+    .turf-bar { width: 54px; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+    .turf-bar i { display: block; height: 100%; border-radius: 3px; }
+    .town-strip .strip-stat b { color: var(--ink); }
+    .town-strip .strip-space { flex: 1; }
+    .town-bg .event-ring { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 6 5; }
+    .town-bg .event-label { font: 600 13px var(--font); fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
+    .job-progress { display: block; margin-top: 4px; width: 100%; max-width: 220px; height: 5px; border-radius: 3px; background: var(--card); overflow: hidden; }
+    .job-progress i { display: block; height: 100%; background: var(--ink-2); border-radius: 3px; }
   </style>
 </head>
 <body class="booting loading">
@@ -2296,7 +2328,9 @@
           <div class="town-sign" id="townSign" hidden></div>
           <div class="town-you" id="townYou" hidden>You</div>
           <div class="town-walkers" id="townWalkers"></div>
+          <div class="town-feed" id="townFeed" aria-live="polite"></div>
         </div>
+        <div class="town-strip" id="townStrip"></div>
         <div class="town-grid">
           <section class="town-card wide" id="buildCard">
             <div class="town-card-head"><span class="sandbox-name">Town builders</span><button type="button" class="switch" id="autoBuild" role="switch" aria-label="Bots build on their own"></button></div>
@@ -2310,6 +2344,12 @@
                 <div class="build-actions"><button type="button" class="room-btn primary" id="buildRun">Run my code</button><button type="button" class="room-btn" id="buildNow">Let a bot build</button><button type="button" class="link-btn" id="buildReset">Reset the map</button></div>
               </div>
             </div>
+          </section>
+          <section class="town-card wide" id="jobsCard">
+            <span class="sandbox-name">Town jobs</span>
+            <small class="muted">Post a job and the bots pick it up on their turns: they build, spawn things and mark it done. They post jobs of their own too.</small>
+            <div class="job-add"><input type="text" id="jobText" maxlength="140" placeholder="Build a park by the hall with a fountain"><button type="button" class="room-btn primary" id="jobAdd">Post job</button></div>
+            <div class="job-list" id="jobList"></div>
           </section>
           <section class="town-card" id="ideasCard">
             <div class="town-card-head"><span class="sandbox-name">Ideas from your bots</span><button type="button" class="switch" id="ideasOn" role="switch" aria-label="Bots suggest work"></button></div>
@@ -2958,6 +2998,10 @@
       "Ask-before rules": "قواعد الاستئذان", "Default": "الافتراضي", "Auto": "تلقائي", "Ask": "اسأل", "Never": "أبدًا",
       "Town builders": "بنّاؤو البلدة", "Write your own": "اكتب شيفرتك", "Run my code": "شغّل شيفرتي", "Let a bot build": "دع بوتًا يبني",
       "Reset the map": "أعد الخريطة", "Nothing built yet. Let a bot build, or write your own code.": "لم يُبنَ شيء بعد. دع بوتًا يبني، أو اكتب شيفرتك.",
+      "Land:": "الأرض:", "Nobody owns any land yet.": "لا أحد يملك أرضًا بعد.", "Things": "أشياء", "Jobs done": "أعمال منجزة", "Now:": "الآن:",
+      "Town jobs": "أعمال البلدة", "Post job": "انشر عملًا", "Work on it": "اعمل عليه", "Remove": "أزل",
+      "No jobs yet. Post one, or wait for a bot to.": "لا أعمال بعد. انشر واحدًا أو انتظر بوتًا.",
+      "They made up.": "تصالحا.", "They're still arguing about it.": "ما زالا يتجادلان.",
       "Do it": "نفّذ", "Skip": "تخطَّ", "Clear skies": "سماء صافية", "Anyone": "أي أحد", "Random": "عشوائي",
       "No ideas right now.": "لا أفكار الآن.", "No brief yet today.": "لا موجز اليوم بعد.", "No gossip yet.": "لا نميمة بعد.",
       "Nobody remembers anything yet. Play a survival season.": "لا أحد يتذكر شيئًا بعد. العب موسم نجاة.",
@@ -14486,6 +14530,15 @@
       const mood = townS().on ? townS().disaster?.kind : "";
       walkers.forEach((w, id) => {
         if (w.busyUntil > now) return;
+        const goal = goalFor(id);
+        if (goal) {
+          w.el.classList.remove("quick");
+          [w.x, w.y] = cellToPos(goal.x, goal.y);
+          place(w);
+          if (goal.sleep) react(id, "sleep", 3000);
+          else if (Math.random() < 0.3) react(id, goal.party === "protest" ? "alert" : "happy", 1200);
+          return;
+        }
         if (Math.random() < 0.45) {
           w.el.classList.remove("quick");
           w.x = Math.max(6, Math.min(94, w.x + (Math.random() - 0.5) * 34));
@@ -14558,7 +14611,10 @@
       paintBriefCard();
       const on = !!townS().on;
       paintBuilds();
-      ["buildCard", "gossipCard", "disasterCard", "memoryCard"].forEach((id) => {
+      paintJobs();
+      paintFeed();
+      paintStrip();
+      ["buildCard", "jobsCard", "gossipCard", "disasterCard", "memoryCard"].forEach((id) => {
         const card = document.getElementById(id);
         card.classList.toggle("off", !on);
         card.querySelector(".town-off")?.remove();
@@ -14744,14 +14800,16 @@
         box.append(textNode("b", "", g.kind === "rumor" ? tr(`A rumor about ${about}`) : tr("Your secret")));
         const steps = [[g.kind === "rumor" ? g.start : "user", g.original, g.kind === "rumor" ? "" : g.start],
           ...(g.hops || []).map((h) => [h.from, h.text, h.to])];
-        steps.forEach(([who, words, to], i) => {
-          const row = elem("div", `gossip-step${i === steps.length - 1 && i ? " last" : ""}`);
+        const answers = (g.replies || []).map((h) => [h.from, h.text, h.to, true]);
+        [...steps, ...answers].forEach(([who, words, to, answer], i) => {
+          const row = elem("div", `gossip-step${answer ? " reply" : i === steps.length - 1 && i ? " last" : ""}`);
           const t = textNode("span", "", words);
           t.dir = "auto";
           t.dataset.keep = "";
           row.append(gossipWho(String(who), to ? String(to) : ""), t);
           box.append(row);
         });
+        if (g.mood) box.append(textNode("span", "gossip-mood", g.mood === "made up" ? tr("They made up.") : tr("They're still arguing about it.")));
         return box;
       }) : [textNode("p", "muted", tr("No gossip yet."))]));
     }
@@ -14790,6 +14848,10 @@
             say(ev.from, ev.text);
             setTimeout(() => sendNote(ev.from, ev.to), 200);
             setTimeout(() => react(String(ev.to), Math.random() < 0.5 ? "wide" : "happy", 1100), 1000);
+          } else if (ev.type === "gossip_reply") {
+            say(ev.from, ev.text);
+            react(String(ev.from), /sorry|apolog|my bad/i.test(ev.text) ? "sad" : /[!?]/.test(ev.text) ? "alert" : "wink", 1300);
+            setTimeout(() => react(String(ev.to), "wide", 1000), 700);
           } else if (ev.type === "gossip_done") {
             const s = townS();
             s.gossip = [...(s.gossip || []), ev.gossip];
@@ -14871,6 +14933,218 @@
     });
 
 
+
+
+    // ---- A living town: feed, turf, gatherings, nights at home, chatter ----
+    const FEED_KINDS = new Set(["build", "turf", "event", "task", "gossip", "disaster", "election", "law", "revolt", "survival"]);
+    let feedSeen = 0;
+    function feedItems() {
+      const s = townS();
+      const hist = (s.history || []).filter((h) => FEED_KINDS.has(h.kind)).map((h) => ({ at: h.at, kind: h.kind, text: h.text }));
+      const talk = (s.chatter || []).map((c) => ({
+        at: c.at, kind: "chat",
+        text: c.lines.map(([who, line]) => `${getName(agentById(who))}: "${line}"`).join("  "),
+      }));
+      return [...hist, ...talk].sort((a, b) => a.at - b.at).slice(-4);
+    }
+    function paintFeed() {
+      const box = document.getElementById("townFeed");
+      const items = feedItems();
+      box.replaceChildren(...items.map((it) => {
+        const row = elem("div", `feed-item ${it.kind}`);
+        const [head, ...rest] = it.text.split(": ");
+        if (rest.length && head.length < 26) row.append(textNode("b", "", head + ": "), document.createTextNode(rest.join(": ")));
+        else row.textContent = it.text;
+        row.dataset.keep = "";
+        row.dir = "auto";
+        if (it.at <= feedSeen) row.style.animation = "none";
+        return row;
+      }));
+      feedSeen = Math.max(feedSeen, ...items.map((i) => i.at), 0);
+    }
+    function homesNow() {
+      const s = townS();
+      const out = {};
+      Object.entries(s.paint || {}).forEach(([key, owner]) => {
+        const [x, y] = key.split(",").map(Number);
+        if (owner !== "user" && !out[owner] && s.grid?.[y]?.[x] === "h") out[owner] = [x, y];
+      });
+      return out;
+    }
+    function landNow() {
+      const counts = {};
+      Object.values(townS().paint || {}).forEach((o) => o !== "user" && (counts[o] = (counts[o] || 0) + 1));
+      return counts;
+    }
+    function paintStrip() {
+      const strip = document.getElementById("townStrip");
+      const s = townS();
+      const land = landNow();
+      const ranked = Object.entries(land).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const most = ranked[0]?.[1] || 1;
+      const parts = ranked.map(([id, n]) => {
+        const bot = agentById(id);
+        const who = elem("span", "turf-who");
+        who.innerHTML = bot === MISSING_BOT ? "" : botSvg(bot, 22);
+        who.append(textNode("span", "", `${bot === MISSING_BOT ? "?" : getName(bot)} ${n}`));
+        const bar = elem("span", "turf-bar");
+        const fill = elem("i");
+        fill.style.width = `${Math.round((n / most) * 100)}%`;
+        fill.style.background = bot === MISSING_BOT ? "var(--ink-2)" : safeColor(bot.color);
+        bar.append(fill);
+        who.append(bar);
+        return who;
+      });
+      const stat = (label, value) => {
+        const el = elem("span", "strip-stat");
+        el.append(document.createTextNode(`${tr(label)} `), textNode("b", "", String(value)));
+        return el;
+      };
+      const ev = s.event && s.event.until * 1000 > Date.now() ? s.event : null;
+      strip.replaceChildren(
+        textNode("span", "strip-stat", ranked.length ? tr("Land:") : tr("Nobody owns any land yet.")),
+        ...parts,
+        elem("span", "strip-space"),
+        stat("Things", (s.objects || []).length),
+        stat("Jobs done", (s.tasks || []).filter((t) => t.status === "done").length),
+        ...(ev ? [stat("Now:", `${ev.name} (${tr(ev.kind)})`)] : []),
+      );
+    }
+    function eventSvg() {
+      const ev = townS().event;
+      if (!ev || ev.until * 1000 < Date.now()) return "";
+      const cx = ev.x * 40 + 20;
+      const cy = ev.y * 40 + 20;
+      const ly = cy + 5; // the middle of the circle the bots stand around
+      return `<circle class="event-ring" cx="${cx}" cy="${cy}" r="34"/><text class="event-label" x="${cx}" y="${ly}" text-anchor="middle">${esc(ev.name)}</text>`;
+    }
+    // where a bot wants to be right now: home at night, the party if there is one, anywhere otherwise
+    function goalFor(id) {
+      const s = townS();
+      const hour = new Date().getHours();
+      const ev = s.event && s.event.until * 1000 > Date.now() ? s.event : null;
+      if (hour >= 22 || hour < 6) {
+        const home = homesNow()[id];
+        if (home) return { x: home[0], y: home[1], sleep: true };
+      }
+      if (ev) {
+        // stand in a loose circle around it, each bot in its own spot
+        const i = townCast().findIndex((a) => String(a.id) === String(id));
+        const turn = (i / Math.max(1, townCast().length)) * Math.PI * 2;
+        return { x: ev.x + Math.cos(turn) * 2.6, y: ev.y + 0.4 + Math.sin(turn) * 1.3, party: ev.kind };
+      }
+      return null;
+    }
+    function cellToPos(x, y) {
+      return [Math.max(4, Math.min(96, ((x + 0.5) / 24) * 100)), Math.max(14, Math.min(97, ((y + 1) / 10) * 100))];
+    }
+    async function townChat() {
+      if (!isOpenTown() || !townS().on || townBusy || document.hidden) return;
+      try {
+        const r = await api("POST", "/api/society/run", { action: "chatter", member_ids: townCast().map((a) => String(a.id)) });
+        appSettings.society = r.society;
+        const [first, second] = r.chatter.lines;
+        if (first) meet(first[0], second ? second[0] : first[0]);
+        setTimeout(() => first && say(first[0], first[1]), 900);
+        if (second) setTimeout(() => say(second[0], second[1]), 4200);
+        setTimeout(() => {
+          paintFeed();
+          if (r.chatter.tone === "warm") [r.chatter.a, r.chatter.b].forEach((id) => react(String(id), "happy", 1200));
+          if (r.chatter.tone === "cold") react(String(r.chatter.b), "sad", 1400);
+        }, 4600);
+      } catch {}
+    }
+
+    // ---- Things the bots spawn on the map ----
+    const THINGS = {
+      bench: (c) => `<rect x="9" y="17" width="22" height="5" rx="2" fill="${c}"/><rect x="9" y="24" width="22" height="4" rx="2" fill="${c}"/><rect x="11" y="28" width="3" height="6" fill="${c}"/><rect x="26" y="28" width="3" height="6" fill="${c}"/>`,
+      sign: (c) => `<rect x="18.5" y="18" width="3" height="16" fill="${c}"/><rect x="8" y="8" width="24" height="13" rx="3" fill="${c}"/><rect class="thing-detail" x="12" y="13" width="16" height="2" rx="1"/>`,
+      statue: (c) => `<rect x="11" y="28" width="18" height="6" rx="2" fill="${c}"/><rect x="15" y="16" width="10" height="13" rx="3" fill="${c}"/><circle cx="20" cy="11" r="5" fill="${c}"/>`,
+      fountain: (c) => `<ellipse cx="20" cy="28" rx="13" ry="6" fill="${c}"/><ellipse class="thing-detail" cx="20" cy="27" rx="9" ry="3"/><rect x="18.5" y="12" width="3" height="15" fill="${c}"/><circle cx="20" cy="11" r="4" fill="${c}"/>`,
+      flag: (c) => `<rect x="12" y="7" width="3" height="27" fill="${c}"/><path d="M15 8h15l-4 6 4 6H15z" fill="${c}"/>`,
+      campfire: (c) => `<rect x="9" y="28" width="22" height="4" rx="2" fill="${c}" transform="rotate(-12 20 30)"/><rect x="9" y="28" width="22" height="4" rx="2" fill="${c}" transform="rotate(12 20 30)"/><path d="M20 8c5 6 7 10 5 15a5 5 0 0 1-10 0c-1-4 2-6 5-15z" fill="${c}"/>`,
+      pet: (c) => `<ellipse cx="20" cy="25" rx="11" ry="9" fill="${c}"/><rect class="thing-detail" x="15" y="21" width="2.5" height="5" rx="1.2"/><rect class="thing-detail" x="22.5" y="21" width="2.5" height="5" rx="1.2"/>`,
+      tent: (c) => `<path d="M20 8 34 33H6z" fill="${c}"/><path class="thing-detail" d="M20 19 25 33H15z"/>`,
+      well: (c) => `<rect x="10" y="20" width="20" height="13" rx="2" fill="${c}"/><rect x="11" y="9" width="3" height="12" fill="${c}"/><rect x="26" y="9" width="3" height="12" fill="${c}"/><path d="M8 11 20 5 32 11z" fill="${c}"/>`,
+      tower: (c) => `<rect x="13" y="10" width="14" height="24" rx="2" fill="${c}"/><path d="M11 11 20 3 29 11z" fill="${c}"/><rect class="thing-detail" x="18" y="15" width="4" height="5" rx="1"/>`,
+      cake: (c) => `<rect x="9" y="22" width="22" height="11" rx="3" fill="${c}"/><rect x="12" y="15" width="16" height="8" rx="3" fill="${c}"/><rect class="thing-detail" x="9" y="25" width="22" height="2"/><rect x="19" y="9" width="2" height="6" fill="${c}"/>`,
+      box: (c) => `<rect x="10" y="12" width="20" height="20" rx="4" fill="${c}"/><rect class="thing-detail" x="10" y="20" width="20" height="2.5"/>`,
+    };
+    function thingsSvg() {
+      return (townS().objects || []).map((o) => {
+        const bot = o.by && o.by !== "user" ? agentById(o.by) : MISSING_BOT;
+        const colour = bot !== MISSING_BOT ? `color-mix(in srgb, ${safeColor(bot.color)} 75%, var(--ink))` : "var(--ink-2)";
+        const draw = (THINGS[o.kind] || THINGS.box)(colour);
+        const who = bot !== MISSING_BOT ? ` (${getName(bot)})` : "";
+        return `<g class="thing" transform="translate(${o.x * 40} ${o.y * 40})"><title>${esc(o.name)}${esc(who)}</title>${draw}</g>`;
+      }).join("");
+    }
+
+    // ---- The town's job board ----
+    function paintJobs() {
+      const list = document.getElementById("jobList");
+      const tasks = (townS().tasks || []).slice().sort((a, b) => (a.status === "done") - (b.status === "done") || b.n - a.n);
+      list.replaceChildren(...(tasks.length ? tasks.slice(0, 10).map((t) => {
+        const row = elem("div", `job ${t.status}`);
+        const bot = t.who ? agentById(t.who) : MISSING_BOT;
+        if (bot !== MISSING_BOT) row.innerHTML = botSvg(bot, 22);
+        else row.append(elem("span", "job-dot"));
+        const words = elem("div");
+        const title = textNode("b", "", `#${t.n} ${t.text}`);
+        title.dataset.keep = "";
+        title.dir = "auto";
+        const poster = t.by === "user" ? tr("you") : getName(agentById(t.by));
+        const state = t.status === "done" ? tr(`Done by ${getName(bot)}`) + (t.note ? `: ${t.note}` : "")
+          : t.status === "doing" && bot !== MISSING_BOT ? tr(`${getName(bot)} is on it`) : tr(`Posted by ${poster}`);
+        const note = textNode("small", "", state + (t.status === "doing" && t.progress ? ` · ${t.progress}%` : ""));
+        note.dataset.keep = "";
+        words.append(title, note);
+        if (t.status === "doing" && t.progress) {
+          const bar = elem("span", "job-progress");
+          const fill = elem("i");
+          fill.style.width = `${t.progress}%`;
+          bar.append(fill);
+          words.append(bar);
+        }
+        const actions = elem("div", "job-actions");
+        if (t.status !== "done") {
+          const go = textNode("button", "room-btn", tr("Work on it"));
+          go.type = "button";
+          go.addEventListener("click", () => botBuild(false, t.n));
+          actions.append(go);
+        }
+        const drop = textNode("button", "link-btn", tr("Remove"));
+        drop.type = "button";
+        drop.addEventListener("click", async () => {
+          try {
+            const r = await api("POST", "/api/society/run", { action: "task_remove", n: t.n });
+            appSettings.society = r.society;
+            paintJobs();
+          } catch (err) {
+            toast(err.message);
+          }
+        });
+        actions.append(drop);
+        row.append(words, actions);
+        return row;
+      }) : [textNode("p", "muted", tr("No jobs yet. Post one, or wait for a bot to."))]));
+    }
+    async function addJob() {
+      const box = document.getElementById("jobText");
+      const text = box.value.trim();
+      if (!text) return box.focus();
+      try {
+        const r = await api("POST", "/api/society/run", { action: "task_add", text });
+        appSettings.society = r.society;
+        box.value = "";
+        paintJobs();
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+    document.getElementById("jobAdd").addEventListener("click", addJob);
+    document.getElementById("jobText").addEventListener("keydown", (e) => e.key === "Enter" && addJob());
+
     // ---- Peepland's map: a grid that grows by itself and that bots rebuild with code ----
     const townGridEl = document.getElementById("townGrid");
     let lastGrid = null;
@@ -14903,7 +15177,7 @@
       for (let x = 1; x < 24; x++) lines += `M${x * 40} 0V400`;
       for (let y = 1; y < 10; y++) lines += `M0 ${y * 40}H960`;
       townGridEl.innerHTML = grid.map((row, y) => [...row].map((c, x) => tileSvg(c, x, y, fresh.has(`${x},${y}`) ? "tile-new" : "")).join("")).join("") +
-        `<path class="grid-lines" d="${lines}"/>`;
+        `<path class="grid-lines" d="${lines}"/>` + thingsSvg() + eventSvg();
       lastGrid = grid.slice();
     }
     function paintBuilds() {
@@ -14912,6 +15186,7 @@
       const legend = document.getElementById("buildLegend");
       if (!legend.textContent) {
         legend.textContent = "PUT tile x y · LINE tile x1 y1 x2 y2 · RECT tile x1 y1 x2 y2 · SAY words\n" +
+            "SPAWN thing x y name · REMOVE x y · TASK job · things: bench sign statue fountain flag campfire pet tent well tower cake box\n" +
           ". empty  ~ water  = road  s sand  T tree  f flowers  h house  H hall  g farm  r rock  b bridge  m market  l lamp\nWhat a bot builds takes its colour. x 0-23, y 0-9";
         legend.style.whiteSpace = "pre-wrap";
       }
@@ -14937,7 +15212,7 @@
     // a bot walks over to what it built and says what it is
     function showBuild(b) {
       const w = walkers.get(String(b.who));
-      const first = b.changed?.[0];
+      const first = b.changed?.[0] || (b.spawned?.[0] && [b.spawned[0].x, b.spawned[0].y]);
       if (w && first) {
         w.el.classList.remove("quick");
         w.x = Math.max(4, Math.min(96, ((first[0] + 0.5) / 24) * 100));
@@ -14950,16 +15225,25 @@
         }, 1400);
       }
     }
-    async function botBuild(quiet) {
+    async function botBuild(quiet, task) {
       if (!townS().on || townBusy) return;
       const btn = document.getElementById("buildNow");
       btn.disabled = true;
       try {
-        const r = await api("POST", "/api/society/run", { action: "build", member_ids: townCast().map((a) => String(a.id)) });
+        const r = await api("POST", "/api/society/run", { action: "build", task, member_ids: townCast().map((a) => String(a.id)) });
         appSettings.society = r.society;
         paintGrid();
         paintBuilds();
-        showBuild(r.build);
+        paintJobs();
+        paintFeed();
+        paintStrip();
+        if (r.build?.did) {
+          showBuild(r.build);
+          // whoever lost land or things to this build is not pleased
+          Object.keys({ ...(r.build.over || {}), ...(r.build.wrecked || {}) }).forEach((owner, i) => setTimeout(() => react(String(owner), "alert", 1600), 1800 + i * 300));
+          if (r.build.event) townCast().forEach((a, i) => react(String(a.id), r.build.event.kind === "protest" ? "alert" : "happy", 1200, 600 + i * 120));
+        }
+        else if (!quiet) toast(tr(`${getName(agentById(r.build?.who))} couldn't decide what to do. Try again.`));
       } catch (err) {
         if (!quiet) toast(err.message);
       } finally {
@@ -14972,18 +15256,24 @@
         const r = await api("POST", "/api/society/run", { action: "tick" });
         appSettings.society = r.society;
         paintGrid();
+        paintStrip();
       } catch {}
     }
     function startTownLife() {
       clearInterval(tickTimer);
       clearInterval(buildTimer);
       tickTimer = setInterval(townTick, 20000);
+      clearInterval(chatTimer);
+      chatTimer = setInterval(() => townS().autobuild !== false && townChat(), 75000);
+      if (townS().on && townS().autobuild !== false) setTimeout(() => isOpenTown() && townChat(), 8000);
       buildTimer = setInterval(() => {
         if (isOpenTown() && townS().autobuild !== false && !document.hidden) botBuild(true);
       }, 120000);
       if (townS().on && townS().autobuild !== false) setTimeout(() => isOpenTown() && botBuild(true), 25000);
     }
+    let chatTimer = 0;
     function stopTownLife() {
+      clearInterval(chatTimer);
       clearInterval(tickTimer);
       clearInterval(buildTimer);
     }
@@ -14996,6 +15286,7 @@
         appSettings.society = r.society;
         paintGrid();
         paintBuilds();
+        paintJobs();
       } catch (err) {
         toast(err.message);
       }

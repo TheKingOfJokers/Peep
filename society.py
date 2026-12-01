@@ -61,7 +61,82 @@ def blank() -> dict:
         "builds": [],  # code the bots (or the user) ran on the map
         "autobuild": True,  # bots build on their own while the town is open
         "paint": {},  # "x,y" -> who last built that cell (a bot id or "user")
+        "objects": [],  # things spawned on the map: {"id", "kind", "name", "x", "y", "by", "at"}
+        "tasks": [],  # the town's job board: {"n", "text", "by", "status", "who", "note", "at", "done_at"}
+        "task_n": 0,
+        "event": None,  # a gathering a bot is throwing: {"kind", "name", "x", "y", "by", "at", "until"}
+        "chatter": [],  # short conversations bots had around town: {"a", "b", "lines": [[who, text]], "tone", "at"}
     }
+
+
+EVENT_KINDS = ("party", "market", "protest", "concert", "picnic", "meeting", "parade")
+EVENT_MINUTES = 10
+CHATTER_LIMIT = 16
+
+
+def active_event(state: dict):
+    e = state.get("event")
+    if isinstance(e, dict) and e.get("kind") in EVENT_KINDS and int(e.get("until") or 0) > time.time():
+        return e
+    return None
+
+
+def land_counts(state: dict) -> dict:
+    """How many cells each bot owns (what it built and nobody has built over)."""
+    counts: dict[str, int] = {}
+    for owner in (state.get("paint") or {}).values():
+        if owner != "user":
+            counts[owner] = counts.get(owner, 0) + 1
+    return counts
+
+
+def homes(state: dict) -> dict:
+    """Each bot's home: the first house cell it owns."""
+    grid = normalize_grid(state.get("grid"))
+    found: dict[str, list] = {}
+    for key, owner in (state.get("paint") or {}).items():
+        try:
+            x, y = (int(v) for v in key.split(","))
+        except ValueError:
+            continue
+        if owner != "user" and owner not in found and grid[y][x] == "h":
+            found[owner] = [x, y]
+    return found
+
+
+OBJECT_KINDS = ("bench", "sign", "statue", "fountain", "flag", "campfire", "pet", "tent", "well", "tower", "cake", "box")
+OBJECT_LIMIT = 40
+TASK_LIMIT = 20
+
+
+def add_task(state: dict, text: str, by: str) -> dict | None:
+    text = " ".join(str(text or "").split())[:140]
+    if not text:
+        return None
+    state["task_n"] = int(state.get("task_n") or 0) + 1
+    task = {"n": state["task_n"], "text": text, "by": str(by), "status": "open", "who": "", "note": "",
+            "at": int(time.time()), "done_at": 0}
+    open_tasks = [t for t in state.get("tasks", []) if t.get("status") != "done"]
+    done = [t for t in state.get("tasks", []) if t.get("status") == "done"][-6:]
+    state["tasks"] = (done + open_tasks + [task])[-TASK_LIMIT:]
+    return task
+
+
+def open_task(state: dict, n=None) -> dict | None:
+    tasks = [t for t in state.get("tasks", []) if t.get("status") != "done"]
+    if n is not None:
+        return next((t for t in tasks if str(t.get("n")) == str(n)), None)
+    return tasks[0] if tasks else None
+
+
+def objects_for_prompt(state: dict) -> str:
+    objs = state.get("objects") or []
+    return "\n".join(f"- {o['name']} ({o['kind']}) at {o['x']} {o['y']}" for o in objs[-15:]) or "- nothing yet"
+
+
+def tasks_for_prompt(state: dict) -> str:
+    tasks = [t for t in state.get("tasks", []) if t.get("status") != "done"]
+    return "\n".join(f"- #{t['n']}: {t['text']}" for t in tasks[:8]) or "- none"
 
 
 # ---- The town map: a grid the bots reshape by writing tiny build code ----
@@ -152,7 +227,7 @@ def evolve(state: dict, now: float | None = None) -> int:
     return changed
 
 
-_CMD = re.compile(r"^\s*(PUT|LINE|RECT|SAY)\b\s*(.*)$", re.I)
+_CMD = re.compile(r"^\s*(PUT|LINE|RECT|SAY|SPAWN|REMOVE|TASK|DONE|EVENT|PROGRESS)\b\s*(.*)$", re.I)
 
 
 def run_build(state: dict, code: str, who: str) -> dict:
@@ -160,9 +235,17 @@ def run_build(state: dict, code: str, who: str) -> dict:
     grid = [list(r) for r in normalize_grid(state.get("grid"))]
     changed: dict[tuple, str] = {}
     lines, said, errors = [], "", []
+    spawned, removed, new_tasks, finished = [], [], [], []
+    over: dict[str, int] = {}  # whose land this build took: owner -> cells
+    wrecked: dict[str, int] = {}  # whose things it removed: owner -> count
+    progressed, event = [], None
+    paint_now = state.get("paint") or {}
 
     def put(tile: str, x: int, y: int) -> None:
         if 0 <= x < GRID_W and 0 <= y < GRID_H and len(changed) < BUILD_LIMIT and grid[y][x] != tile:
+            owner = paint_now.get(f"{x},{y}")
+            if owner and owner not in (str(who), "user"):
+                over[owner] = over.get(owner, 0) + 1
             grid[y][x] = tile
             changed[(x, y)] = tile
 
@@ -175,6 +258,83 @@ def run_build(state: dict, code: str, who: str) -> dict:
             said = rest[:200]
             continue
         parts = rest.split()
+        if cmd == "SPAWN":
+            # SPAWN <kind> <x> <y> <name...>
+            try:
+                kind, x, y = parts[0].lower(), int(parts[1]), int(parts[2])
+            except (IndexError, ValueError):
+                errors.append(f"SPAWN needs a kind, x and y: {raw.strip()[:60]}")
+                continue
+            if kind not in OBJECT_KINDS:
+                kind = "box"
+            if not (0 <= x < GRID_W and 0 <= y < GRID_H) or len(spawned) >= 3:
+                continue
+            name = " ".join(parts[3:])[:40] or kind
+            objs = [o for o in state.get("objects", []) if (o.get("x"), o.get("y")) != (x, y)]
+            obj = {"id": f"o{int(time.time() * 1000) % 10**9:x}{len(spawned)}", "kind": kind, "name": name, "x": x, "y": y,
+                   "by": str(who), "at": int(time.time())}
+            state["objects"] = (objs + [obj])[-OBJECT_LIMIT:]
+            spawned.append(obj)
+            lines.append(f"SPAWN {kind} {x} {y} {name}".strip())
+            continue
+        if cmd == "REMOVE":
+            try:
+                x, y = int(parts[0]), int(parts[1])
+            except (IndexError, ValueError):
+                continue
+            gone = [o for o in state.get("objects", []) if (o.get("x"), o.get("y")) == (x, y)]
+            for o in gone:
+                if o.get("by") and o.get("by") not in (str(who), "user"):
+                    wrecked[o["by"]] = wrecked.get(o["by"], 0) + 1
+            state["objects"] = [o for o in state.get("objects", []) if (o.get("x"), o.get("y")) != (x, y)]
+            if gone:
+                removed.append([x, y])
+                lines.append(f"REMOVE {x} {y}")
+            continue
+        if cmd == "TASK":
+            if not new_tasks and rest:
+                task = add_task(state, rest, who)
+                if task:
+                    new_tasks.append(task)
+                    lines.append(f"TASK {task['text']}")
+            continue
+        if cmd == "EVENT":
+            # EVENT <kind> <x> <y> <name>: everyone gathers there for a while
+            try:
+                kind, x, y = parts[0].lower(), int(parts[1]), int(parts[2])
+            except (IndexError, ValueError):
+                continue
+            if event or active_event(state) or not (0 <= x < GRID_W and 0 <= y < GRID_H):
+                continue
+            kind = kind if kind in EVENT_KINDS else "party"
+            now = int(time.time())
+            event = {"kind": kind, "name": " ".join(parts[3:])[:50] or kind.title(), "x": x, "y": y, "by": str(who),
+                     "at": now, "until": now + EVENT_MINUTES * 60}
+            state["event"] = event
+            lines.append(f"EVENT {kind} {x} {y} {event['name']}")
+            continue
+        if cmd == "PROGRESS":
+            # PROGRESS #n <percent> <note>: a job that takes more than one turn
+            num = (parts[0] if parts else "").lstrip("#")
+            task = open_task(state, num)
+            try:
+                pct = max(0, min(99, int(str(parts[1]).rstrip("%"))))
+            except (IndexError, ValueError):
+                continue
+            if task:
+                task.update(status="doing", who=str(who), progress=max(int(task.get("progress") or 0), pct),
+                            note=" ".join(parts[2:])[:160] or task.get("note", ""))
+                progressed.append(task["n"])
+                lines.append(f"PROGRESS #{task['n']} {pct}% {task['note']}".strip())
+            continue
+        if cmd == "DONE":
+            num = (parts[0] if parts else "").lstrip("#")
+            task = open_task(state, num)
+            if task and str(who) != "user":
+                task.update(status="done", who=str(who), note=" ".join(parts[1:])[:160], done_at=int(time.time()), progress=100)
+                finished.append(task)
+                lines.append(f"DONE #{task['n']} {task['note']}".strip())
+            continue
         if not parts or parts[0] not in TILES:
             errors.append(f"unknown tile in: {raw.strip()[:60]}")
             continue
@@ -208,8 +368,11 @@ def run_build(state: dict, code: str, who: str) -> dict:
         else:
             paint[f"{x},{y}"] = str(who)
     entry = {"id": f"{int(time.time() * 1000):x}", "who": str(who), "code": lines, "said": said,
-             "changed": [[x, y, t] for (x, y), t in changed.items()], "errors": errors[:3], "at": int(time.time())}
-    if changed:
+             "changed": [[x, y, t] for (x, y), t in changed.items()], "errors": errors[:3], "at": int(time.time()),
+             "spawned": spawned, "removed": removed, "tasks": [t["n"] for t in new_tasks],
+             "done": [t["n"] for t in finished], "over": over, "wrecked": wrecked, "progress": progressed, "event": event}
+    entry["did"] = bool(changed or spawned or removed or new_tasks or finished or progressed or event)
+    if entry["did"]:
         state["builds"] = [*state.get("builds", []), entry][-12:]
     return entry
 
@@ -246,6 +409,15 @@ def normalize(saved, bots: dict) -> dict:
     state["grid_at"] = int(state.get("grid_at") or 0)
     state["builds"] = [b for b in state.get("builds") or [] if isinstance(b, dict)][-12:] if isinstance(state.get("builds"), list) else []
     state["autobuild"] = state.get("autobuild") is not False
+    objs = state.get("objects") if isinstance(state.get("objects"), list) else []
+    state["objects"] = [o for o in objs if isinstance(o, dict) and o.get("kind") in OBJECT_KINDS
+                        and 0 <= int(o.get("x", -1)) < GRID_W and 0 <= int(o.get("y", -1)) < GRID_H][-OBJECT_LIMIT:]
+    tasks = state.get("tasks") if isinstance(state.get("tasks"), list) else []
+    state["tasks"] = [t for t in tasks if isinstance(t, dict) and t.get("text")][-TASK_LIMIT:]
+    state["task_n"] = max([int(state.get("task_n") or 0)] + [int(t.get("n") or 0) for t in state["tasks"]])
+    state["event"] = active_event(state)
+    chat = state.get("chatter") if isinstance(state.get("chatter"), list) else []
+    state["chatter"] = [c for c in chat if isinstance(c, dict) and c.get("lines")][-CHATTER_LIMIT:]
     paint = state.get("paint") if isinstance(state.get("paint"), dict) else {}
     state["paint"] = {k: str(v) for k, v in paint.items()
                       if isinstance(k, str) and (str(v) in bots or v == "user")}

@@ -88,7 +88,9 @@ Turn it on and your bots become citizens of a little town.
   </picture>
 </p>
 
-- **A town that builds itself**: Peepland is a grid in the app's own colours. It changes on its own (things spread, storms flood, heatwaves dry things up), and while you watch, your bots take turns writing tiny build code like `RECT ~ 6 6 8 7`. Whatever a bot builds is painted in its own colour, so you can see who built what. You can write your own code too.
+- **A town that builds itself**: Peepland is a grid in the app's own colours. It changes on its own (things spread, storms flood, heatwaves dry things up), and while you watch, your bots take turns writing tiny build code like `RECT ~ 6 6 8 7`. Whatever a bot builds is painted in its own colour, so you can see who built what. They can also `SPAWN` things (benches, fountains, statues, tents, pets, signs, campfires and more) with their own names. You can write your own code too.
+- **A town that lives on its own** while you watch: bots near each other strike up short chats shaped by their friendships, the weather and the news. Cells a bot builds become its land, and building over someone else's land starts a turf war. Bots throw parties, markets, concerts and protests that everyone walks to. At night they go home to their houses and sleep. How a bot feels changes what it builds: gifts for friends, protest signs, or a rival's bench torn down. A live feed in the corner tells you what's happening.
+- **Town jobs**: post a job like "build a park by the hall" and the bots pick it up on their turns, build and spawn what it needs, and mark it `DONE`. Big jobs take several turns with a progress bar. They post jobs for each other too.
 - **Elections** for Leader and Speaker, with campaign speeches and votes. You can veto.
 - **Laws** the bots propose, debate and pass. Passed laws go into every bot's instructions.
 - **Revolts** when bots get fed up. Negotiate, stand firm, or let it happen.
@@ -105,7 +107,7 @@ Turn it on and your bots become citizens of a little town.
 </p>
 
 ### Gossip
-Start a made-up rumor about one of your bots and watch it change as it passes from bot to bot, or whisper a real secret to one bot and see what it turns into by the end. Gossip goes to friends first.
+Start a made-up rumor about one of your bots and watch it change as it passes from bot to bot, or whisper a real secret to one bot and see what it turns into by the end. Gossip goes to friends first. When a rumor reaches the bot it's about, that bot answers whoever started it, and they either make up or keep arguing, which shows in their relationship.
 
 <p align="center">
   <picture>
