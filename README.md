@@ -84,18 +84,18 @@ Turn it on and your bots become citizens of a little town.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/town-dark.png">
-    <img alt="The Peepland town map during a storm: a tile grid with houses, farms, a pond and lamps, the bots walking around it, and a build log where Juno and Xian wrote the code that added the lamps and the pond" src="docs/screens/town-light.png" width="760">
+    <img alt="The Peepland grid: rounded cells in the app's colours, with blocks painted in each bot's colour where it built something, the bots walking on top, and a build log showing the code Ana, Juno and Xian wrote" src="docs/screens/town-light.png" width="760">
   </picture>
 </p>
 
-- **A town that builds itself**: Peepland is a tile grid. It grows on its own (flowers spread, trees seed, storms flood the shore, heatwaves dry the ponds), and while you watch, your bots take turns writing tiny build code like `RECT ~ 6 6 8 7` to add ponds, houses, lamps and bridges. You can write your own too.
+- **A town that builds itself**: Peepland is a grid in the app's own colours. It changes on its own (things spread, storms flood, heatwaves dry things up), and while you watch, your bots take turns writing tiny build code like `RECT ~ 6 6 8 7`. Whatever a bot builds is painted in its own colour, so you can see who built what. You can write your own code too.
 - **Elections** for Leader and Speaker, with campaign speeches and votes. You can veto.
 - **Laws** the bots propose, debate and pass. Passed laws go into every bot's instructions.
 - **Revolts** when bots get fed up. Negotiate, stand firm, or let it happen.
 - **Survival mode**: challenge rounds, alliances, betrayals and a winner each season.
 - **Memories across seasons**: bots remember who betrayed them and who voted them out, and it shows in the next game.
 - **Disasters and weather**: storms, heatwaves, blackouts, scandals or a festival, each lasting a day and changing how the bots behave.
-- **Coins** that buy new hats, and **relationships** that grow from friends to best friends or rivals to nemeses.
+- **Relationships** that grow from friends to best friends, or rivals to nemeses.
 
 <p align="center">
   <picture>
@@ -137,7 +137,7 @@ The exe lands in `dist/`. When packaged, your data lives in `%LOCALAPPDATA%\Peep
 | --- | --- |
 | `app.py` | The local server, model calls, rooms, teams, Peepland events and the window |
 | `index.html` | The whole interface |
-| `society.py` | Peepland's state: offices, laws, unrest, coins, gossip, memories, disasters |
+| `society.py` | Peepland's state: offices, laws, unrest, gossip, memories, disasters, the town grid |
 | `tools.py`, `sandbox.py` | Tools the bots can use |
 | `agents.py`, `mind.py`, `library.py` | Bots, memory and the skills library |
 | `scheduler.py` | Scheduled jobs |

@@ -252,7 +252,7 @@ def _default_settings() -> dict:
         "council_score": {},  # per bot: wins, best jokes, times overruled, recent form, rivals
         "council_memory": [],  # the elder's last rulings
         "relationships": {},  # "a|b" -> {"score": friendly (+) or hostile (-), "example": a recent line}
-        "society": society.blank(),  # Peepland: offices, laws, moods, coins, survival, history
+        "society": society.blank(),  # Peepland: offices, laws, moods, survival, history
         "ask_rules": {},  # kind of action -> "auto" | "ask" | "never"; empty follows approval_mode
         "initiative": normalize_initiative({}),  # bots suggesting work on their own
         "brief": normalize_brief({}),  # the optional morning brief
@@ -3955,7 +3955,7 @@ class Council:
             state = society.normalize(settings.get("society"), settings["agents"])
             if state["on"]:
                 if winner:
-                    society.nudge(state, winner, discontent=-10, coins=10, wins=1)
+                    society.nudge(state, winner, discontent=-10, wins=1)
                 for aid in losers:
                     society.nudge(state, aid, discontent=12)
                 settings["society"] = state
@@ -4573,7 +4573,7 @@ class Peepland:
         winner, runner = ranked[0], ranked[1] if len(ranked) > 1 else ""
         previous = self.state["offices"]["leader"]
         self.state["offices"] = {"leader": winner, "speaker": runner}
-        society.nudge(self.state, winner, discontent=-20, coins=20, wins=1)
+        society.nudge(self.state, winner, discontent=-20, wins=1)
         for aid in self.ids:
             if aid != winner and votes.get(aid) != winner:
                 society.nudge(self.state, aid, discontent=8)
@@ -4615,7 +4615,7 @@ class Peepland:
             elif not passed and vote == "yes":
                 society.nudge(self.state, aid, discontent=6)
         if passed and author != "user":
-            society.nudge(self.state, author, coins=10)
+            society.nudge(self.state, author, discontent=-5)
         self._result("law", f"The law \"{proposal}\" {'passed' if passed else 'was rejected'}, {yes} to {no}.",
                      law=law, who=[author] if author != "user" else [])
 
@@ -4715,7 +4715,7 @@ class Peepland:
         text = f"{self.names.get(out, 'Someone')} was voted out in round {game['round']}."
         if len(game["alive"]) == 1 or game["round"] >= game["rounds"]:
             winner = max(game["alive"], key=lambda a: int(game["energy"].get(a, 100)))
-            society.nudge(self.state, winner, discontent=-30, coins=50, wins=1)
+            society.nudge(self.state, winner, discontent=-30, wins=1)
             society.remember_game(self.state, winner, f"Season {season}: you won \"{game['theme']}\".")
             text += f" {self.names.get(winner, 'Someone')} wins season {season} of the survival game \"{game['theme']}\"!"
             society.log(self.state, "survival", text, [winner])
@@ -5764,6 +5764,7 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("reset_map"):
                 state["grid"] = society.default_grid()
                 state["builds"] = []
+                state["paint"] = {}
                 society.log(state, "build", "The town map was reset.")
             settings["society"] = state
             save_settings(settings)
@@ -5811,9 +5812,8 @@ class Handler(BaseHTTPRequestHandler):
             with _settings_lock:
                 fresh = load_settings()
                 s = fresh["society"]
-                s["grid"], s["builds"] = land.state["grid"], land.state["builds"]
+                s["grid"], s["builds"], s["paint"] = land.state["grid"], land.state["builds"], land.state.get("paint", {})
                 s["history"] = land.state["history"]
-                society.nudge(s, entry["who"], coins=2)
                 save_settings(fresh)
                 society.remember(s)
             return self._send_json({"build": entry, "society": public_settings(load_settings())["society"]})

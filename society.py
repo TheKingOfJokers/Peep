@@ -1,5 +1,5 @@
 """
-Peepland: the bots' little society. Offices, laws, moods, coins, survival games and a history.
+Peepland: the bots' little society. Offices, laws, moods, survival games and a history.
 
 This module only keeps the state; the talking (speeches, votes, revolts, challenges) happens in
 app.py's Room, so every bit of it shows up in the chat as ordinary messages.
@@ -13,7 +13,7 @@ import time
 
 HISTORY_LIMIT = 150
 LAW_LIMIT = 20
-HAT_PRICES = {"tophat": 30, "wizard": 40, "crown": 50, "halo": 60}  # outfits that cost coins
+HAT_PRICES: dict = {}  # every outfit is free
 REVOLT_LEVEL = 70  # discontent at which a bot is ready to revolt
 SURVIVAL_ROUNDS = (3, 4, 5, 6)
 
@@ -27,8 +27,8 @@ DISASTERS = {
               "rule": "A storm is raging over Peepland. You are soaked and a little grumpy today."},
     "heatwave": {"name": "Heatwave", "text": "A heatwave hit Peepland. It's far too hot to talk much.",
                  "rule": "There is a heatwave. It is too hot to talk: keep every answer extra short."},
-    "blight": {"name": "Coin blight", "text": "The coin trees caught a blight. Every bot lost some coins.",
-               "rule": "Coins are scarce after the coin blight. You are a bit worried about money."},
+    "blight": {"name": "Crop blight", "text": "A blight hit the fields. The harvest is ruined and everyone is gloomy.",
+               "rule": "The harvest failed after the blight. You're a little gloomy and worried about the town."},
     "scandal": {"name": "Scandal", "text": "A scandal broke around the Leader. Nobody can stop talking about it.",
                 "rule": "A scandal about the Leader is the talk of the town. You can't help bringing it up."},
     "blackout": {"name": "Blackout", "text": "The lights went out all over Peepland.",
@@ -60,6 +60,7 @@ def blank() -> dict:
         "grid_at": 0,  # when the map last changed on its own
         "builds": [],  # code the bots (or the user) ran on the map
         "autobuild": True,  # bots build on their own while the town is open
+        "paint": {},  # "x,y" -> who last built that cell (a bot id or "user")
     }
 
 
@@ -145,6 +146,7 @@ def evolve(state: dict, now: float | None = None) -> int:
         if new != here:
             grid[y][x] = new
             changed += 1
+            state.setdefault("paint", {}).pop(f"{x},{y}", None)  # nature took it back
     state["grid"] = normalize_grid(["".join(r) for r in grid])
     state["grid_at"] = int(now)
     return changed
@@ -199,6 +201,12 @@ def run_build(state: dict, code: str, who: str) -> dict:
             continue
         lines.append(f"{cmd} {' '.join(parts[:5])}")
     state["grid"] = normalize_grid(["".join(r) for r in grid])
+    paint = state.setdefault("paint", {})
+    for (x, y), t in changed.items():
+        if t == ".":
+            paint.pop(f"{x},{y}", None)
+        else:
+            paint[f"{x},{y}"] = str(who)
     entry = {"id": f"{int(time.time() * 1000):x}", "who": str(who), "code": lines, "said": said,
              "changed": [[x, y, t] for (x, y), t in changed.items()], "errors": errors[:3], "at": int(time.time())}
     if changed:
@@ -238,6 +246,9 @@ def normalize(saved, bots: dict) -> dict:
     state["grid_at"] = int(state.get("grid_at") or 0)
     state["builds"] = [b for b in state.get("builds") or [] if isinstance(b, dict)][-12:] if isinstance(state.get("builds"), list) else []
     state["autobuild"] = state.get("autobuild") is not False
+    paint = state.get("paint") if isinstance(state.get("paint"), dict) else {}
+    state["paint"] = {k: str(v) for k, v in paint.items()
+                      if isinstance(k, str) and (str(v) in bots or v == "user")}
     return state
 
 
@@ -246,7 +257,6 @@ def person_defaults(saved) -> dict:
     owned = saved.get("owned") if isinstance(saved.get("owned"), list) else []
     return {
         "discontent": max(0, min(100, int(saved.get("discontent") or 0))),
-        "coins": max(0, int(saved.get("coins") or 0)),
         "owned": [h for h in owned if h in HAT_PRICES],
         "wins": max(0, int(saved.get("wins") or 0)),
     }
@@ -305,7 +315,7 @@ def start_disaster(state: dict, kind: str = "") -> dict:
         if kind == "storm":
             nudge(state, aid, discontent=8)
         elif kind == "blight":
-            nudge(state, aid, coins=-10)
+            nudge(state, aid, discontent=5)
         elif kind == "festival":
             nudge(state, aid, discontent=-15)
         elif kind == "scandal" and aid != leader:
@@ -339,10 +349,9 @@ def log(state: dict, kind: str, text: str, who: list | None = None) -> None:
     state["history"] = state["history"][-HISTORY_LIMIT:]
 
 
-def nudge(state: dict, aid: str, discontent: int = 0, coins: int = 0, wins: int = 0) -> None:
+def nudge(state: dict, aid: str, discontent: int = 0, wins: int = 0) -> None:
     p = state["people"].setdefault(str(aid), person_defaults({}))
     p["discontent"] = max(0, min(100, p["discontent"] + discontent))
-    p["coins"] = max(0, p["coins"] + coins)
     p["wins"] = max(0, p["wins"] + wins)
 
 
@@ -358,7 +367,7 @@ def revolt_ready(state: dict) -> bool:
 
 
 def buy(state: dict, aid: str, hat: str) -> str:
-    """A bot buys an outfit with its coins. Returns an error, or ""."""
+    """Outfits used to cost coins; they're all free now. Kept so old requests get a clear answer."""
     price = HAT_PRICES.get(hat)
     if price is None:
         return "That outfit is free."

@@ -1502,12 +1502,10 @@
     .law-text small { font-size: 11.5px; color: var(--muted); }
     .law:not(.passed) .law-text b { color: var(--muted); text-decoration: line-through; }
     .law.suspended .law-text b { text-decoration: none; }
-    .citizen { display: grid; grid-template-columns: 26px 1fr 120px 56px; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 12px; background: var(--card); font-size: 13px; }
+    .citizen { display: grid; grid-template-columns: 26px 1fr 120px; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 12px; background: var(--card); font-size: 13px; }
     .citizen .bot { width: 26px; height: 26px; }
     .mood-meter { height: 6px; border-radius: 3px; background: var(--soft); position: relative; overflow: hidden; }
     .mood-meter::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--d); border-radius: 3px; background: var(--danger); }
-    .coins { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; color: #b07800; }
-    .coins::after { content: " \00a2"; }
     .history-row { display: grid; grid-template-columns: 56px 1fr; gap: 10px; padding: 5px 4px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
     .history-row time { color: var(--muted); font-variant-numeric: tabular-nums; }
     .society-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -1890,7 +1888,7 @@
     .walker { position: absolute; transform: translate(-50%, -100%); transition: left 2.6s var(--ease-in-out), top 2.6s var(--ease-in-out); display: flex; flex-direction: column; align-items: center; cursor: pointer; }
     .walker.quick { transition-duration: 1.1s; }
     .walker .bot { width: 48px; height: 48px; }
-    .walker-name { margin-top: -2px; padding: 1px 7px; border-radius: 8px; background: rgb(255 255 255 / .85); color: #1d1d1f; font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .walker-name { margin-top: -2px; padding: 1px 7px; border-radius: 8px; background: var(--card); color: var(--ink); border: 1px solid var(--line); font-size: 11px; font-weight: 650; white-space: nowrap; }
     .walker-crown { position: absolute; top: -10px; color: #e8a317; }
     .town-bubble { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 220px; padding: 7px 10px; border-radius: 12px; background: #fff; color: #1d1d1f; border: 1px solid #e3e3e3; font-size: 12px; line-height: 1.35; text-align: start; z-index: 5; animation: popIn .32s var(--spring) both; }
     .town-bubble.secret { background: #1d1d1f; color: #fff; border-color: #1d1d1f; }
@@ -1955,17 +1953,17 @@
       .town-rain { animation: none; }
     }
 
-    .town-scene { height: auto; aspect-ratio: 12 / 5; background: #76be79; }
+    .town-scene { height: auto; aspect-ratio: 12 / 5; background: var(--card); border: 1px solid var(--line); }
     .town-bg .tile-new { transform-box: fill-box; transform-origin: center; animation: tilePop .5s var(--spring) both; }
     @keyframes tilePop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
-    .town-bg .grid-lines { stroke: rgb(0 0 0 / .16); stroke-width: 1.5; fill: none; pointer-events: none; }
+    .town-bg .grid-lines { display: none; }
     .town-bg .lamp-glow { fill: #fff3c4; }
-    .town-scene.night .town-bg { filter: brightness(.62) saturate(.85); }
+
     .town-scene.night .town-bg .lamp-glow, .town-scene.d-blackout .town-bg .lamp-glow { fill: #ffd76a; }
-    .town-scene.d-blackout .town-bg { filter: brightness(.45); }
-    .town-scene.d-heatwave .town-bg { filter: sepia(.35) saturate(1.3); }
-    .town-scene.d-blight .town-bg { filter: sepia(.45) saturate(.6); }
-    .town-scene.d-storm .town-bg { filter: brightness(.82) saturate(.8); }
+
+
+
+
     .build-wrap { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }
     .build-log { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
     .build-entry { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
@@ -2686,7 +2684,7 @@
           <section class="set-card">
             <div class="option-row">
               <span class="pc-text"><b>Peepland</b>
-                <small>Your bots live in a little society. They elect a Leader, vote on laws, get fed up and revolt, play survival games, earn coins and make the news. Things only happen when you start them, or when the bots get angry enough, so it doesn't use your model in the background.</small></span>
+                <small>Your bots live in a little society. They elect a Leader, vote on laws, get fed up and revolt, play survival games and make the news. Things only happen when you start them, or when the bots get angry enough, so it doesn't use your model in the background.</small></span>
               <button type="button" class="switch" id="societyOn" role="switch" aria-label="Peepland"></button>
             </div>
           </section>
@@ -2729,7 +2727,7 @@
             </section>
             <section class="set-card">
               <span class="sandbox-name">Citizens</span>
-              <span class="sandbox-help">The red bar is how fed up each bot is. Coins come from wins and buy fancy outfits.</span>
+              <span class="sandbox-help">The red bar is how fed up each bot is.</span>
               <div class="citizens" id="societyPeople"></div>
             </section>
             <section class="set-card">
@@ -2961,14 +2959,14 @@
       "Minimize": "تصغير", "Maximize": "تكبير", "Restore": "استعادة", "Close": "إغلاق",
       "Peepland": "بيب لاند", "Offices": "المناصب", "Hold an election": "أجرِ انتخابات", "Laws": "القوانين", "Propose": "اقترح",
       "Your bots' own little society: elections, laws, revolts and survival games.": "مجتمع بوتاتك الصغير: انتخابات وقوانين وثورات وألعاب نجاة.",
-      "Your bots live in a little society. They elect a Leader, vote on laws, get fed up and revolt, play survival games, earn coins and make the news. Things only happen when you start them, or when the bots get angry enough, so it doesn't use your model in the background.":
+      "Your bots live in a little society. They elect a Leader, vote on laws, get fed up and revolt, play survival games and make the news. Things only happen when you start them, or when the bots get angry enough, so it doesn't use your model in the background.":
         "تعيش بوتاتك في مجتمع صغير. تنتخب قائدًا، وتصوت على القوانين، وتغضب فتثور، وتلعب ألعاب النجاة، وتجمع العملات وتصنع الأخبار. لا يحدث شيء إلا عندما تبدؤه أنت أو عندما تغضب البوتات بما يكفي، لذا لا يستهلك نموذجك في الخلفية.",
       "Passed laws go into every bot's instructions. Your word is final: suspend or repeal any of them.": "القوانين المقرة تدخل تعليمات كل بوت. كلمتك هي الأخيرة: علّق أو ألغِ أيًا منها.",
       "For example: Every answer includes an example": "مثلًا: كل إجابة تتضمن مثالًا", "Survival mode": "وضع النجاة",
       "Each round Elder John sets a challenge, every bot answers, then they vote one out. Your vote counts double. Last bot standing wins.":
         "في كل جولة يضع الشيخ John تحديًا، فيجيب كل بوت، ثم يصوتون لإخراج أحدهم. صوتك يُحسب مرتين. آخر بوت يبقى يفوز.",
       "Survive a week on a desert island": "انجُ أسبوعًا على جزيرة مهجورة", "Start a game": "ابدأ لعبة", "Next round": "الجولة التالية",
-      "Citizens": "المواطنون", "The red bar is how fed up each bot is. Coins come from wins and buy fancy outfits.": "الشريط الأحمر يبين مدى غضب كل بوت. العملات تأتي من الفوز وتشتري ملابس فاخرة.",
+      "Citizens": "المواطنون", "The red bar is how fed up each bot is.": "الشريط الأحمر يبين مدى غضب كل بوت.",
       "History": "التاريخ", "Leader": "القائد", "Speaker": "المتحدث", "Judge": "القاضي", "Nobody yet": "لا أحد بعد",
       "No laws yet. Propose one above, or let a bot do it.": "لا قوانين بعد. اقترح واحدًا بالأعلى أو دع بوتًا يفعل.", "Suspend": "علّق", "Repeal": "ألغِ", "Restore": "أعد",
       "Discontent": "الاستياء", "Veto the result": "انقض النتيجة", "Negotiate": "فاوض", "Stand firm": "اثبت", "Let it happen": "دعها تحدث",
@@ -14294,7 +14292,7 @@
         const mood = elem("span", "mood-meter");
         mood.title = tr("Discontent");
         mood.style.setProperty("--d", `${p.discontent || 0}%`);
-        row.append(mood, textNode("span", "coins", `${p.coins || 0}`));
+        row.append(mood);
         return row;
       }));
       const hist = document.getElementById("societyHistory");
@@ -14434,7 +14432,7 @@
       weather.textContent = !s.on ? tr("Peepland is closed") : info ? info.name : tr("Clear skies");
       weather.classList.toggle("bad", !!d && d.kind !== "festival");
       const sign = document.getElementById("townSign");
-      const signText = { scandal: "SCANDAL!", festival: "FESTIVAL TODAY", blight: "COIN BLIGHT", storm: "STORM WARNING", heatwave: "TOO HOT", blackout: "BLACKOUT" }[d?.kind] || "";
+      const signText = { scandal: "SCANDAL!", festival: "FESTIVAL TODAY", blight: "CROP BLIGHT", storm: "STORM WARNING", heatwave: "TOO HOT", blackout: "BLACKOUT" }[d?.kind] || "";
       sign.hidden = true;
       sign.textContent = signText;
       const leader = s.on ? s.offices?.leader : "";
@@ -14862,13 +14860,22 @@
     let buildTimer = 0;
     let tickTimer = 0;
     const ROOFS = ["#e0705a", "#6c8fd6", "#c98ad8", "#e8a317"];
-    // each cell is one flat colour; the letter only says which
-    const CELL = {
-      ".": "#7cc47f", "~": "#5aa9e6", "=": "#d9c9a3", s: "#ecd9a0", T: "#3f8f4a", f: "#ec4899", h: "#e0705a",
-      H: "#8a8f98", g: "#a07c4f", r: "#9aa0a6", b: "#b08a5b", m: "#e8a317", l: "#ffd76a",
-    };
+    // Cells are painted in the bots' own colours, on the app's own surface colour.
+    // A cell a bot built takes that bot's colour; the rest share the bots' colours by letter.
+    const LETTERS = "~=sTfhHgrbml";
+    function cellColour(c, x, y) {
+      if (c === ".") return "var(--soft)";
+      const owner = townS().paint?.[`${x},${y}`];
+      if (owner === "user") return "var(--ink-2)";
+      const builder = owner ? agentById(owner) : MISSING_BOT;
+      if (builder !== MISSING_BOT) return safeColor(builder.color);
+      const crew = townCast();
+      if (!crew.length) return "var(--line-2)";
+      const bot = crew[Math.max(0, LETTERS.indexOf(c)) % crew.length];
+      return `color-mix(in srgb, ${safeColor(bot.color)} 42%, var(--soft))`;
+    }
     function tileSvg(c, x, y, cls) {
-      return `<rect${cls ? ` class="${cls}"` : ""} x="${x * 40}" y="${y * 40}" width="40" height="40" fill="${CELL[c] || CELL["."]}"/>`;
+      return `<rect${cls ? ` class="${cls}"` : ""} x="${x * 40 + 2}" y="${y * 40 + 2}" width="36" height="36" rx="6" style="fill:${cellColour(c, x, y)}"/>`;
     }
     function paintGrid() {
       const grid = townS().grid;
@@ -14888,7 +14895,7 @@
       const legend = document.getElementById("buildLegend");
       if (!legend.textContent) {
         legend.textContent = "PUT tile x y · LINE tile x1 y1 x2 y2 · RECT tile x1 y1 x2 y2 · SAY words\n" +
-          ". grass  ~ water  = road  s sand  T tree  f flowers  h house  H hall  g farm  r rock  b bridge  m market  l lamp\nEach is one colour on the grid. x 0-23, y 0-9";
+          ". empty  ~ water  = road  s sand  T tree  f flowers  h house  H hall  g farm  r rock  b bridge  m market  l lamp\nWhat a bot builds takes its colour. x 0-23, y 0-9";
         legend.style.whiteSpace = "pre-wrap";
       }
       const log = document.getElementById("buildLog");
