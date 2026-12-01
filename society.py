@@ -255,7 +255,9 @@ def run_build(state: dict, code: str, who: str) -> dict:
             continue
         cmd, rest = m.group(1).upper(), m.group(2).strip()
         if cmd == "SAY":
-            said = rest[:200]
+            # plain words: no trailing dots, no "..." drama
+            said = re.sub(r"\s*(\.\.\.|…)\s*", ", ", rest).strip(" ,.\"'")[:160]
+            said = said[:1].upper() + said[1:] + ("." if said and said[-1] not in ".!?" else "")
             continue
         parts = rest.split()
         if cmd == "SPAWN":

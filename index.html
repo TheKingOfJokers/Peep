@@ -2001,7 +2001,8 @@
     .gossip-mood { font-size: 12px; color: var(--muted); }
 
     .town-feed { position: absolute; left: 10px; bottom: 10px; z-index: 9; display: flex; flex-direction: column; gap: 4px; max-width: min(360px, 60%); pointer-events: none; }
-    .feed-item { padding: 5px 9px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); color: var(--ink-2); font-size: 11.5px; line-height: 1.35; box-shadow: var(--pop); opacity: .94; animation: popIn .3s var(--spring) both; }
+    .feed-item { max-width: 320px; padding: 4px 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); color: var(--ink-2); font-size: 11.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: popIn .3s var(--spring) both; transition: opacity .5s ease; }
+    .feed-item.gone { opacity: 0; }
     .feed-item b { color: var(--ink); font-weight: 650; }
     .feed-item.turf { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
     .feed-item.event { border-color: color-mix(in srgb, var(--focus) 40%, var(--line)); }
@@ -14612,7 +14613,7 @@
       const on = !!townS().on;
       paintBuilds();
       paintJobs();
-      paintFeed();
+      paintFeed({ opening: true }); // old news stays in the cards, not over the map
       paintStrip();
       ["buildCard", "jobsCard", "gossipCard", "disasterCard", "memoryCard"].forEach((id) => {
         const card = document.getElementById(id);
@@ -14947,20 +14948,31 @@
       }));
       return [...hist, ...talk].sort((a, b) => a.at - b.at).slice(-4);
     }
-    function paintFeed() {
+    // Only what just happened, one short line at a time, then it fades. Older news lives in the cards below.
+    let feedTimer = 0;
+    function paintFeed({ opening = false } = {}) {
       const box = document.getElementById("townFeed");
       const items = feedItems();
-      box.replaceChildren(...items.map((it) => {
-        const row = elem("div", `feed-item ${it.kind}`);
-        const [head, ...rest] = it.text.split(": ");
-        if (rest.length && head.length < 26) row.append(textNode("b", "", head + ": "), document.createTextNode(rest.join(": ")));
-        else row.textContent = it.text;
-        row.dataset.keep = "";
-        row.dir = "auto";
-        if (it.at <= feedSeen) row.style.animation = "none";
-        return row;
-      }));
-      feedSeen = Math.max(feedSeen, ...items.map((i) => i.at), 0);
+      const newest = items[items.length - 1];
+      if (opening || !newest) {
+        feedSeen = Math.max(feedSeen, newest?.at || 0);
+        return box.replaceChildren();
+      }
+      if (newest.at <= feedSeen) return;
+      feedSeen = newest.at;
+      const row = elem("div", `feed-item ${newest.kind}`);
+      const plain = newest.text.replace(/\s*(\.\.\.|…)\s*/g, ", ").replace(/ built something:/, ":");
+      const [head, ...rest] = plain.split(": ");
+      if (rest.length && head.length < 26) row.append(textNode("b", "", head + ": "), document.createTextNode(rest.join(": ")));
+      else row.textContent = plain;
+      row.dataset.keep = "";
+      row.dir = "auto";
+      box.replaceChildren(row);
+      clearTimeout(feedTimer);
+      feedTimer = setTimeout(() => {
+        row.classList.add("gone");
+        setTimeout(() => row.remove(), 500);
+      }, 7000);
     }
     function homesNow() {
       const s = townS();
