@@ -2017,6 +2017,42 @@
     .town-bg .event-label { font: 600 13px var(--font); fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
     .job-progress { display: block; margin-top: 4px; width: 100%; max-width: 220px; height: 5px; border-radius: 3px; background: var(--card); overflow: hidden; }
     .job-progress i { display: block; height: 100%; background: var(--ink-2); border-radius: 3px; }
+
+    .file-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+    .file-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--card); color: var(--ink); font: 500 12.5px var(--mono); cursor: pointer; }
+    .file-chip:hover { background: var(--soft); }
+    .file-chip svg { color: var(--muted); flex-shrink: 0; }
+    .file-chip .plus { color: var(--ok); } .file-chip .minus { color: var(--danger); }
+    .file-chip .new { color: var(--focus); font-family: var(--font); font-size: 11.5px; font-weight: 600; }
+    .room-files { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 560px; padding: 10px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+    .room-files-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+    .room-files-head span { flex: 1; }
+    .room-files-head .room-btn { height: 28px; font-size: 12px; }
+    .room-file { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; padding: 6px 8px; border: none; border-radius: 9px; background: var(--soft); color: var(--ink); font-size: 12.5px; text-align: start; cursor: pointer; }
+    .room-file:hover { background: var(--selected); }
+    .room-file code { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .room-file .bot { width: 20px; height: 20px; }
+    .room-file small { color: var(--muted); }
+    .room-writing { font-size: 12.5px; color: var(--muted); }
+    .files-pop { width: 100%; max-width: 1000px; height: min(760px, 100%); display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border: 1px solid var(--line-2); border-radius: 22px; box-shadow: var(--pop); }
+    .files-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 10px 20px; }
+    .files-head b { font-size: 16px; }
+    .files-space { flex: 1; }
+    .files-head .room-btn.primary { background: var(--ink); color: var(--bg); }
+    .files-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px 1fr; gap: 10px; padding: 0 14px 14px; }
+    .files-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+    .files-list button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: none; border-radius: 10px; background: transparent; color: var(--ink-2); font: 12.5px var(--mono); text-align: start; cursor: pointer; overflow: hidden; }
+    .files-list button.on { background: var(--soft); color: var(--ink); }
+    .files-list .bot { width: 18px; height: 18px; flex-shrink: 0; }
+    .files-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 14px; background: var(--card); border: 1px solid var(--line); overflow: hidden; }
+    .files-meta { padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+    .files-code { flex: 1; margin: 0; padding: 10px 0; overflow: auto; font: 12.5px/1.55 var(--mono); counter-reset: ln; }
+    .files-code .ln { display: block; padding: 0 14px 0 0; white-space: pre; }
+    .files-code .ln::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 44px; margin-inline-end: 12px; padding-inline-end: 8px; text-align: end; color: var(--muted); opacity: .6; }
+    .files-code .ln.add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+    .files-code .ln.del { background: color-mix(in srgb, var(--danger) 12%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 50%, transparent); }
+    .files-code .ln.del::before { content: "-"; counter-increment: none; }
+    @media (max-width: 760px) { .files-body { grid-template-columns: 1fr; } .files-list { flex-direction: row; overflow-x: auto; } }
   </style>
 </head>
 <body class="booting loading">
@@ -2406,6 +2442,23 @@
       <b class="brief-pop-title" id="briefPopTitle">Good morning</b>
       <div class="brief-text" id="briefPopText"></div>
       <div class="brief-pop-actions"><button type="button" class="room-btn" id="briefPopTown">Open Peepland</button><button type="button" class="room-btn primary" id="briefPopOk">Got it</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="filesModal" aria-hidden="true">
+    <div class="files-pop" role="dialog" aria-modal="true" aria-labelledby="filesTitle">
+      <header class="files-head">
+        <b id="filesTitle">Room files</b>
+        <span class="files-space"></span>
+        <button type="button" class="room-btn" id="filesDiff">Show changes</button>
+        <button type="button" class="room-btn" id="filesCopy">Copy</button>
+        <button type="button" class="room-btn primary" id="filesSave">Save all to project</button>
+        <button type="button" class="ghost-btn" id="filesClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.400 4 12 9.600 17.600 4 20 6.400 14.400 12 20 17.600 17.600 20 12 14.400 6.400 20 4 17.600 9.600 12 4 6.400z"/></svg></button>
+      </header>
+      <div class="files-body">
+        <nav class="files-list" id="filesList"></nav>
+        <div class="files-view"><div class="files-meta" id="filesMeta"></div><pre class="files-code" id="filesCode" data-keep></pre></div>
+      </div>
     </div>
   </div>
 
@@ -3000,6 +3053,8 @@
       "Town builders": "بنّاؤو البلدة", "Write your own": "اكتب شيفرتك", "Run my code": "شغّل شيفرتي", "Let a bot build": "دع بوتًا يبني",
       "Reset the map": "أعد الخريطة", "Nothing built yet. Let a bot build, or write your own code.": "لم يُبنَ شيء بعد. دع بوتًا يبني، أو اكتب شيفرتك.",
       "Land:": "الأرض:", "Nobody owns any land yet.": "لا أحد يملك أرضًا بعد.", "Things": "أشياء", "Jobs done": "أعمال منجزة", "Now:": "الآن:",
+      "Room files": "ملفات الغرفة", "Show changes": "اعرض التغييرات", "Show file": "اعرض الملف", "Save all to project": "احفظ الكل في المشروع",
+      "Save to project": "احفظ في المشروع", "Open": "افتح", "Open the file": "افتح الملف", "new": "جديد",
       "Town jobs": "أعمال البلدة", "Post job": "انشر عملًا", "Work on it": "اعمل عليه", "Remove": "أزل",
       "No jobs yet. Post one, or wait for a bot to.": "لا أعمال بعد. انشر واحدًا أو انتظر بوتًا.",
       "They made up.": "تصالحا.", "They're still arguing about it.": "ما زالا يتجادلان.",
@@ -13241,6 +13296,7 @@
         const item = { who: String(m.role === "team" ? m.leadId : m.agentId), text: textOut, agreed: !!m.agreed };
         if (m.reaction) item.reaction = m.reaction;
         if (m.whisper) item.whisper_to = String(m.whisperTo);
+        if (m.edits?.length) item.text += ` [edited ${m.edits.map((e) => `${e.path} (+${e.added} -${e.removed})`).join(", ")}]`;
         out.push(item);
       });
       return out;
@@ -13288,6 +13344,14 @@
 
     // Copy, listen and "Good point" under a room message (the bots hear what you liked)
     function roomActions(m) {
+      if (m.edits?.length) {
+        const both = elem("div", "room-acts");
+        both.append(fileChips(m), roomActionsBar(m));
+        return both;
+      }
+      return roomActionsBar(m);
+    }
+    function roomActionsBar(m) {
       const bar = elem("div", "msg-actions room-actions");
       const good = elem("button", "msg-act good-point");
       good.type = "button";
@@ -13319,6 +13383,153 @@
     const REPLY_SVG = actionIcon('<path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6v1"/>');
     const GOOD_SVG = actionIcon('<path d="M7 11v9H4v-9zM7 11l4-7c1.700 0 2.600 1.300 2.200 2.900L12.600 10H18a2 2 0 0 1 2 2.300l-1.200 6A2 2 0 0 1 16.800 20H7"/>');
 
+
+    // ---- Room files: what the bots are building together ----
+    const FILE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>';
+    const filesModal = document.getElementById("filesModal");
+    let filesTask = null;
+    let filesOpen = "";
+    let filesShowDiff = false;
+    const roomFilesOf = (task) => Object.fromEntries(Object.entries(task?.files || {}).map(([path, f]) => [path, f.content || ""]));
+    function fileChips(m) {
+      const box = elem("div", "file-chips");
+      (m.edits || []).forEach((e) => {
+        const chip = elem("button", "file-chip");
+        chip.type = "button";
+        chip.innerHTML = FILE_SVG;
+        chip.append(textNode("span", "", e.path));
+        if (e.created) chip.append(textNode("span", "new", tr("new")));
+        chip.append(textNode("span", "plus", `+${e.added}`), textNode("span", "minus", `−${e.removed}`));
+        chip.title = tr("Open the file");
+        chip.addEventListener("click", () => openRoomFiles(tasks.find((t) => t.messages.includes(m)), e.path, !e.created));
+        box.append(chip);
+      });
+      return box;
+    }
+    // lines of the new file, with removed lines from the old one woven in
+    function lineDiff(oldText, newText) {
+      const a = oldText.split("\n");
+      const b = newText.split("\n");
+      if (a.length * b.length > 400000) return b.map((t) => ({ t, k: "" }));
+      const n = a.length;
+      const m = b.length;
+      const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+      const out = [];
+      let i = 0;
+      let j = 0;
+      while (i < n && j < m) {
+        if (a[i] === b[j]) out.push({ t: b[j++], k: "" }), i++;
+        else if (L[i + 1][j] >= L[i][j + 1]) out.push({ t: a[i++], k: "del" });
+        else out.push({ t: b[j++], k: "add" });
+      }
+      while (i < n) out.push({ t: a[i++], k: "del" });
+      while (j < m) out.push({ t: b[j++], k: "add" });
+      return out;
+    }
+    function paintFilesModal() {
+      const files = filesTask?.files || {};
+      const paths = Object.keys(files);
+      if (!paths.includes(filesOpen)) filesOpen = paths[0] || "";
+      const list = document.getElementById("filesList");
+      list.replaceChildren(...paths.map((path) => {
+        const b = elem("button", path === filesOpen ? "on" : "");
+        b.type = "button";
+        const who = agentById(files[path].by);
+        b.innerHTML = who === MISSING_BOT ? FILE_SVG : botSvg(who, 18);
+        b.append(textNode("span", "", path));
+        b.addEventListener("click", () => {
+          filesOpen = path;
+          paintFilesModal();
+        });
+        return b;
+      }));
+      const f = files[filesOpen];
+      const code = document.getElementById("filesCode");
+      if (!f) {
+        code.replaceChildren();
+        return;
+      }
+      const who = agentById(f.by);
+      const lines = (f.content || "").replace(/\n$/, "").split("\n").length;
+      document.getElementById("filesMeta").textContent = tr(`${filesOpen} · ${lines} lines · last edited by ${who === MISSING_BOT ? "a bot" : getName(who)}`) +
+        (f.edits > 1 ? tr(` · ${f.edits} edits`) : "");
+      const diff = document.getElementById("filesDiff");
+      diff.hidden = !f.prev;
+      diff.textContent = tr(filesShowDiff ? "Show file" : "Show changes");
+      const rows = filesShowDiff && f.prev ? lineDiff(f.prev.replace(/\n$/, ""), f.content.replace(/\n$/, "")) : (f.content || "").replace(/\n$/, "").split("\n").map((t) => ({ t, k: "" }));
+      code.replaceChildren(...rows.map((r) => textNode("span", `ln ${r.k}`, r.t || " ")));
+    }
+    function openRoomFiles(task, path = "", diff = false) {
+      if (!task?.files || !Object.keys(task.files).length) return;
+      filesTask = task;
+      filesOpen = path || Object.keys(task.files)[0];
+      filesShowDiff = diff;
+      filesModal.classList.add("open");
+      filesModal.setAttribute("aria-hidden", "false");
+      paintFilesModal();
+    }
+    const closeRoomFiles = () => {
+      filesModal.classList.remove("open");
+      filesModal.setAttribute("aria-hidden", "true");
+    };
+    document.getElementById("filesClose").addEventListener("click", closeRoomFiles);
+    filesModal.addEventListener("mousedown", (e) => e.target === filesModal && closeRoomFiles());
+    document.addEventListener("keydown", (e) => e.key === "Escape" && filesModal.classList.contains("open") && closeRoomFiles());
+    document.getElementById("filesDiff").addEventListener("click", () => {
+      filesShowDiff = !filesShowDiff;
+      paintFilesModal();
+    });
+    document.getElementById("filesCopy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(filesTask?.files?.[filesOpen]?.content || "");
+        toast("Copied", { duration: 1400 });
+      } catch {
+        toast("Clipboard isn't available");
+      }
+    });
+    async function saveRoomFiles(task) {
+      const files = roomFilesOf(task);
+      if (!Object.keys(files).length) return;
+      try {
+        const r = await api("POST", "/api/room/files", { files, workspace: task.workspace || currentWorkspace || appSettings?.workspace || "" });
+        toast(tr(`Saved ${r.written.length} file${r.written.length === 1 ? "" : "s"} to ${r.folder}`), { duration: 6000 });
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+    document.getElementById("filesSave").addEventListener("click", () => saveRoomFiles(filesTask));
+    // the files panel at the top of the room's controls
+    function roomFilesView(task) {
+      const files = task.files || {};
+      const paths = Object.keys(files);
+      if (!paths.length) return null;
+      const box = elem("div", "room-files");
+      const head = elem("div", "room-files-head");
+      head.innerHTML = FILE_SVG;
+      head.append(textNode("span", "", tr(`Files they're building (${paths.length})`)));
+      const save = textNode("button", "room-btn", tr("Save to project"));
+      save.type = "button";
+      save.addEventListener("click", () => saveRoomFiles(task));
+      const open = textNode("button", "room-btn", tr("Open"));
+      open.type = "button";
+      open.addEventListener("click", () => openRoomFiles(task));
+      head.append(open, save);
+      box.append(head);
+      paths.slice().sort((a, b) => (files[b].at || 0) - (files[a].at || 0)).forEach((path) => {
+        const f = files[path];
+        const row = elem("button", "room-file");
+        row.type = "button";
+        const who = agentById(f.by);
+        row.innerHTML = who === MISSING_BOT ? FILE_SVG : botSvg(who, 20);
+        const lines = (f.content || "").replace(/\n$/, "").split("\n").length;
+        row.append(textNode("code", "", path), textNode("small", "", tr(`${lines} lines`)), textNode("small", "", who === MISSING_BOT ? "" : getName(who)));
+        row.addEventListener("click", () => openRoomFiles(task, path));
+        box.append(row);
+      });
+      return box;
+    }
+
     // Talk in the room: a new round, or everyone's final word
     async function runRoom(task, members, signal, runId, { mode = "debate", turns = 6, queue = [], asRoom = true, quote = null, ask = "", endpoint = "/api/room/chat", extra = {} } = {}) {
       if (asRoom) {
@@ -13345,7 +13556,7 @@
       try {
         await streamEndpoint(
           endpoint,
-          { member_ids: memberIds, messages: roomHistory(task), mode, turns, queue: queue.map(String), quote, ask, run_id: runId, ...extra },
+          { member_ids: memberIds, messages: roomHistory(task), files: roomFilesOf(task), mode, turns, queue: queue.map(String), quote, ask, run_id: runId, ...extra },
           (ev) => {
             if (ev.type === "room_typing") begin(ev.agent_id);
             else if (ev.type === "room_delta") {
@@ -13353,9 +13564,22 @@
               appendTextDelta(live.parts, ev.delta);
               live.text = partsText(live);
               scheduleRepaint(live);
+              const writing = /FILE:\s*`?([^\n`*]+)/i.exec(live.text || "");
+              if (writing && roomWriting?.path !== writing[1].trim()) {
+                roomWriting = { agentId: live.agentId, path: writing[1].trim() };
+                paintRoomBar();
+              }
+            } else if (ev.type === "room_file") {
+              task.files ||= {};
+              const before = task.files[ev.path];
+              task.files[ev.path] = { content: ev.content, by: Number(ev.agent_id), at: Date.now(), prev: before?.content || "", edits: (before?.edits || 0) + 1 };
+              roomWriting = null;
+              paintRoomBar();
+              if (filesModal.classList.contains("open") && filesTask === task) paintFilesModal();
+              react(String(ev.agent_id), "happy", 900);
             } else if (ev.type === "room_message") {
               if (!live) begin(ev.agent_id);
-              Object.assign(live, { parts: [{ type: "text", text: ev.text }], text: ev.text, replyTo: ev.reply_to || "", streaming: false, endedAt: Date.now() });
+              Object.assign(live, { parts: [{ type: "text", text: ev.text }], text: ev.text, replyTo: ev.reply_to || "", streaming: false, endedAt: Date.now(), edits: ev.edits || [] });
               repaintMessage(live);
               persistTasks();
               peep(Number(ev.agent_id), 1);
@@ -13453,11 +13677,14 @@
     }
 
     // What to do next in a room: keep it going, wrap it up, or crown a winner
+    let roomWriting = null; // { agentId, path } while a bot is typing a file
     function paintRoomBar() {
       roomHost.replaceChildren();
       const task = tasks.find((t) => t.id === currentTaskId);
       if (!task?.room) return;
       const bar = elem("div", "room-bar");
+      const filesView = roomFilesView(task);
+      if (filesView) bar.append(filesView);
       if (roomWaiting?.taskId === task.id && !currentRun) {
         const who = agentById(roomWaiting.agentId);
         const ask = elem("div", "room-asks");
@@ -13466,6 +13693,7 @@
         bar.append(ask);
       }
       if (currentRun?.taskId === task.id) {
+        if (roomWriting) bar.append(textNode("span", "room-writing", tr(`${getName(agentById(roomWriting.agentId))} is writing ${roomWriting.path}...`)));
         bar.append(textNode("span", "room-hint", tr("They're talking. Type any time to jump in.")));
         roomHost.appendChild(bar);
         return;
@@ -15364,6 +15592,7 @@
       if (!q.get("open") && !q.get("town")) return;
       setTimeout(() => {
         if (q.get("open") && tasks.some((t) => t.id === q.get("open"))) openTask(q.get("open"));
+        if (q.get("files")) setTimeout(() => openRoomFiles(tasks.find((t) => t.id === q.get("open")), "", q.get("files") === "diff"), 400);
         if (q.get("town")) openTown();
         if (q.get("scroll")) setTimeout(() => document.getElementById(`${q.get("scroll")}Card`)?.scrollIntoView({ block: "start" }), 600);
       }, 1500);

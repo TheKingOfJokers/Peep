@@ -25,6 +25,7 @@ import json
 import os
 import platform
 import random
+import difflib
 import re
 import select
 import shutil
@@ -4109,6 +4110,36 @@ ASK_ABOUT = {
 }
 
 
+# ---- Shared files in a room: bots write whole files in FILE blocks ----
+ROOM_FILE_LIMIT = 12
+ROOM_FILE_CHARS = 60000
+FILE_BLOCK = re.compile(
+    r"(?:^|\n)[ \t]*(?:\*\*)?FILE:\s*`?([^\n`*]+?)`?(?:\*\*)?[ \t]*\n[ \t]*```[\w+.-]*[ \t]*\n(.*?)\n[ \t]*```"
+    r"|```[\w+.-]*[ \t]*\n[ \t]*(?:--|//|#|;|<!--)?\s*FILE:\s*([^\n]+?)\s*(?:-->)?[ \t]*\n(.*?)\n[ \t]*```",
+    re.S | re.I)
+
+
+def clean_file_path(raw: str) -> str:
+    """A safe relative path, or "" if it isn't one."""
+    path = str(raw or "").strip().strip("`'\"").replace("\\", "/")
+    parts = [part for part in path.split("/") if part not in ("", ".")]
+    if not parts or any(part == ".." for part in parts) or ":" in path:
+        return ""
+    path = "/".join(parts)[:140]
+    return path if re.fullmatch(r"[\w .()+\-/]+", path) else ""
+
+
+def file_change(old: str, new: str) -> tuple[int, int]:
+    """Lines added and removed going from old to new."""
+    added = removed = 0
+    for line in difflib.ndiff(old.splitlines(), new.splitlines()):
+        if line.startswith("+ "):
+            added += 1
+        elif line.startswith("- "):
+            removed += 1
+    return added, removed
+
+
 class Room:
     """Bots talking with each other and the user about what the user brought up.
 
@@ -4130,6 +4161,7 @@ class Room:
         rel = settings.get("relationships")
         self.relations: dict = dict(rel) if isinstance(rel, dict) else {}
         self.bonded: dict[str, int] = {}  # changes made this run
+        self.files: dict[str, str] = {}  # shared files the bots are building together
 
     def mentions(self, text: str) -> list[str]:
         """Everyone pinged with @ in a message, in order: bot ids, "everyone" and "user"."""
@@ -4237,6 +4269,24 @@ class Room:
             "Never repeat a point that was already made, and never speak for anyone else.",
             PLAIN_RULE, "Reply in the user's language.",
         ]
+        lines += ["", "# Building things together",
+                  "When the user wants something made (a script, code, a page, a document), build it here in shared "
+                  "files instead of only talking about it. To create or change a file, write the WHOLE file in a code "
+                  "block, with the line FILE: <path> right above it, for example:\nFILE: src/Board.server.luau\n```lua\n"
+                  "...the whole file...\n```",
+                  "Split the work: agree who takes which file or part, build on the latest version below, and don't "
+                  "rewrite someone else's file unless you're fixing it (say so). Your chat message stays short; the "
+                  "file block doesn't count toward it. Say in one line what you changed. Never paste code outside a FILE block."]
+        if self.files:
+            budget = 24000
+            lines.append("Current shared files (latest versions):")
+            for path, content in self.files.items():
+                shown = content if len(content) <= min(budget, 8000) else content[:min(budget, 8000)] + "\n...(cut)"
+                budget -= len(shown)
+                lines.append(f"FILE: {path}\n```\n{shown}\n```")
+                if budget <= 0:
+                    lines.append("(more files not shown)")
+                    break
         here = {a: self.names[a] for a in self.ids}
         history = bond_line(self.relations, aid, here)
         if history:
@@ -4259,7 +4309,7 @@ class Room:
 
             messages = [{"role": "user", "content": prompt}]
             if _api_kind(bot.provider) == "anthropic":
-                body = {"model": bot.model, "max_tokens": 700, "system": system, "messages": messages}
+                body = {"model": bot.model, "max_tokens": 4000, "system": system, "messages": messages}
                 said, _, _, _ = _call_anthropic(bot.provider, body, self.cancelled, on_text_delta=on_text)
             else:
                 body = {"model": bot.model, "messages": [{"role": "system", "content": system}, *messages]}
@@ -4341,6 +4391,28 @@ class Room:
             if to:
                 whispers.append((to, " ".join(plain_style(found.group(2)).split())[:400]))
         raw = WHISPER_LINE.sub("", raw or "")
+        edits, seen = [], []
+        for found in FILE_BLOCK.finditer(raw):
+            seen.append(clean_file_path(found.group(1) or found.group(3)) or "a file")
+            path = clean_file_path(found.group(1) or found.group(3))
+            content = (found.group(2) if found.group(1) else found.group(4)) or ""
+            if not path or (path not in self.files and len(self.files) >= ROOM_FILE_LIMIT):
+                continue
+            content = content.rstrip()[:ROOM_FILE_CHARS] + "\n"
+            old = self.files.get(path)
+            if old == content:
+                continue
+            added, removed = file_change(old or "", content)
+            self.files[path] = content
+            edits.append({"path": path, "added": added, "removed": removed, "created": old is None})
+            self.emit({"type": "room_file", "agent_id": aid, "path": path, "content": content,
+                       "added": added, "removed": removed, "created": old is None})
+        if seen:
+            # files never land in the chat itself, changed or not
+            raw = FILE_BLOCK.sub("", raw).strip()
+            if not raw:
+                raw = ("Updated " + ", ".join(e["path"] for e in edits) + "." if edits
+                       else "Checked " + ", ".join(dict.fromkeys(seen)) + ", no changes needed.")
         for to, secret in whispers:
             self.history.append({"who": aid, "text": secret, "whisper_to": to})
             self.emit({"type": "room_whisper", "agent_id": aid, "to": to, "text": secret})
@@ -4353,8 +4425,9 @@ class Room:
             return
         pinged = self.take_pings(aid, clean)
         to, clean = self._reply_to(clean, aid)
-        self.history.append({"who": aid, "text": clean})
-        self.emit({"type": "room_message", "agent_id": aid, "text": clean, "reply_to": to, "mentions": pinged})
+        note = (" [edited " + ", ".join(f"{e['path']} (+{e['added']} -{e['removed']})" for e in edits) + "]") if edits else ""
+        self.history.append({"who": aid, "text": clean + note})
+        self.emit({"type": "room_message", "agent_id": aid, "text": clean, "reply_to": to, "mentions": pinged, "edits": edits})
         self.feel(aid, clean, to)
         if "user" in pinged:
             self.waiting = True
@@ -5133,6 +5206,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/chat": self._chat,
             "/api/team/chat": self._team_chat,
             "/api/room/chat": self._room_chat,
+            "/api/room/files": self._save_room_files,
             "/api/society/run": self._society_run,
             "/api/initiative": self._initiative,
             "/api/brief": self._brief,
@@ -6110,6 +6184,11 @@ class Handler(BaseHTTPRequestHandler):
         stream.cancelled.backup = make_backup(settings, stream.emit)
         try:
             room = Room(settings, member_ids, history, stream.emit, stream.cancelled)
+            sent_files = body.get("files") if isinstance(body.get("files"), dict) else {}
+            for path, content in list(sent_files.items())[:ROOM_FILE_LIMIT]:
+                path = clean_file_path(path)
+                if path and isinstance(content, str):
+                    room.files[path] = content[:ROOM_FILE_CHARS]
             if quote and str(quote.get("text") or "").strip():
                 who = "user" if quote.get("who") == "user" else str(quote.get("who") or "")
                 room.focus = (who, str(quote["text"]).strip(), str(body.get("ask") or "explain"))
@@ -6132,6 +6211,31 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         finally:
             stream.close()
+
+    def _save_room_files(self, body: dict) -> None:
+        """Write a room's shared files into the chat's project folder (the user pressed Save)."""
+        with _settings_lock:
+            settings = load_settings()
+        try:
+            root = self._resolve_workspace(settings, body.get("workspace")).resolve()
+        except Exception as e:  # noqa: BLE001
+            return self._error(f"Pick a project folder first. ({e})")
+        files = body.get("files") if isinstance(body.get("files"), dict) else {}
+        folder = clean_file_path(body.get("folder") or "") if body.get("folder") else ""
+        written = []
+        for path, content in list(files.items())[:ROOM_FILE_LIMIT]:
+            rel = clean_file_path(path)
+            if not rel or not isinstance(content, str):
+                continue
+            target = (root / folder / rel).resolve() if folder else (root / rel).resolve()
+            if root not in target.parents:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content[:ROOM_FILE_CHARS], encoding="utf-8")
+            written.append(str(target))
+        if not written:
+            return self._error("There were no files to save.")
+        self._send_json({"written": written, "folder": str(root / folder) if folder else str(root)})
 
     # ---- Lead-orchestrated team chat (streams NDJSON events) ----
     def _team_chat(self, body: dict) -> None:

@@ -61,6 +61,8 @@ The answer comes first, then the details. Replies can be rewritten simpler, shor
 ### Rooms: bots that really talk to each other
 Put your bots in a room and they debate like a real group chat. They `@ping` each other, answer back, whisper side deals, and can `@you` when they need your call. Drag a bot onto any message to have it explain, fact-check or push back.
 
+Ask a room to build something and the bots work on shared files together: they split the work, each writes its own files, and they fix each other's. You see a small chip like `src/Board.server.luau +24 −3` under each message, a list of the files with who last touched them, and a viewer that shows exactly what changed. One click saves everything into your project folder, where tools like Rojo can pick it up.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/room-dark.png">
