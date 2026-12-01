@@ -232,6 +232,69 @@ TOOLS: list[dict] = [
         },
     },
     {
+        "name": "git",
+        "title": "Look at git",
+        "risky": False,
+        "description": (
+            "Look at the project's git repository without changing it. Actions: status (changed files and branch); "
+            "diff (what changed; staged=true for what's about to be committed; path to narrow it); log (recent commits, "
+            "count); branches; show (one commit, ref). Check status and diff before you commit."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["status", "diff", "log", "branches", "show"]},
+                "path": {"type": "string", "description": "For diff: one file or folder."},
+                "staged": {"type": "boolean", "description": "For diff: only what is staged."},
+                "count": {"type": "integer", "description": "For log: how many commits (default 15)."},
+                "ref": {"type": "string", "description": "For show: a commit hash or branch."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "git_save",
+        "title": "Save with git",
+        "risky": True,
+        "description": (
+            "Change the local git repository. Actions: commit (stages all changes, or just files, then commits with "
+            "message: one short line saying what changed and why); new_branch (make and switch to branch); switch (to an "
+            "existing branch); pull (get the latest from GitHub, fast-forward only). For anything bigger than a small fix, "
+            "make a branch before committing."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["commit", "new_branch", "switch", "pull"]},
+                "message": {"type": "string", "description": "For commit: the commit message."},
+                "files": {"type": "array", "items": {"type": "string"}, "description": "For commit: only these paths (default: everything changed)."},
+                "branch": {"type": "string", "description": "For new_branch and switch: the branch name, like fix/login-bug."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "github",
+        "title": "Push to GitHub",
+        "risky": True,
+        "description": (
+            "Send work to GitHub using the user's connected account. Actions: push (the current branch to origin; never "
+            "forced); pull_request (open one from the current branch: title, body, optional base, draft); "
+            "list_pull_requests. Commit first. Give the user the pull request's link."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["push", "pull_request", "list_pull_requests"]},
+                "title": {"type": "string", "description": "For pull_request: the title."},
+                "body": {"type": "string", "description": "For pull_request: what changed and how it was checked."},
+                "base": {"type": "string", "description": "For pull_request: the branch to merge into (default: the repo's default branch)."},
+                "draft": {"type": "boolean", "description": "For pull_request: open it as a draft."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "webfetch",
         "title": "Fetch",
         "risky": False,

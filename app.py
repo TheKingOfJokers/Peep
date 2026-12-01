@@ -48,6 +48,7 @@ from typing import Callable
 import agents
 import mcp_client
 import desktop
+import github
 import sandbox
 import scheduler
 import society
@@ -246,6 +247,7 @@ def _default_settings() -> dict:
         "disabled_tools": [],
         "e2b_api_key": "",
         "search_api_key": "",
+        "github": {},  # token, account, and where repositories are cloned
         "mcp_servers": [],  # outside tool servers
         "skills_off": [],  # shared skills switched off
         "schedules": [],
@@ -345,6 +347,7 @@ ASK_KINDS = {
     "look": "Read and search files",
     "change": "Create or edit files",
     "run": "Run commands and code",
+    "github": "Push to GitHub and open pull requests",
     "desktop": "Use the cloud desktop",
     "web": "Search and open web pages",
     "apps": "Use connected apps (MCP)",
@@ -358,8 +361,12 @@ ASK_RULES: dict[str, str] = {}
 def tool_kind(name: str, spec: dict | None) -> str:
     if spec and spec.get("server"):
         return "apps"
-    if name in ("read", "list", "glob", "grep"):
+    if name in ("read", "list", "glob", "grep", "git"):
         return "look"
+    if name == "git_save":
+        return "change"
+    if name == "github":
+        return "github"
     if name in ("write", "edit"):
         return "change"
     if name in ("shell", "sandbox"):
@@ -424,7 +431,7 @@ def load_settings() -> dict:
     for key in (
         "workspace", "recent_workspaces", "approval_mode", "disabled_tools", "e2b_api_key", "search_api_key",
         "mcp_servers", "skills_off", "schedules", "council", "council_score", "council_memory", "backup", "pc_access", "relationships", "society",
-        "ask_rules", "initiative", "brief",
+        "ask_rules", "initiative", "brief", "github",
     ):
         if key in data:
             base[key] = data[key]
@@ -517,6 +524,7 @@ def public_settings(settings: dict) -> dict:
         "recent_workspaces": [w for w in settings["recent_workspaces"] if Path(w).is_dir()],
         "approval_mode": settings["approval_mode"],
         "search": {"configured": bool(settings["search_api_key"]), "key_hint": key_hint(settings["search_api_key"])},
+        "github": public_github(settings),
         "sandbox": {
             "configured": bool(settings["e2b_api_key"]),
             "key_hint": key_hint(settings["e2b_api_key"]),
@@ -608,6 +616,37 @@ def studio_target(path: str) -> dict | None:
     return {"class_name": kind, "parent": parent, "name": stem[:60], "path": f"{parent}.{stem[:60]}"}
 
 
+# ---- GitHub ----
+DEFAULT_CLONE_DIR = Path.home() / "Peep Projects"
+
+
+def gh_settings(settings: dict) -> dict:
+    g = settings.get("github") if isinstance(settings.get("github"), dict) else {}
+    return {
+        "token": str(g.get("token") or ""),
+        "login": str(g.get("login") or ""),
+        "name": str(g.get("name") or ""),
+        "id": int(g.get("id") or 0),
+        "email": str(g.get("email") or ""),
+        "warning": str(g.get("warning") or ""),
+        "clone_dir": str(g.get("clone_dir") or DEFAULT_CLONE_DIR),
+    }
+
+
+def public_github(settings: dict) -> dict:
+    g = gh_settings(settings)
+    return {
+        "connected": bool(g["token"]),
+        "login": g["login"],
+        "name": g["name"],
+        "warning": g["warning"],
+        "key_hint": key_hint(g["token"]),
+        "clone_dir": g["clone_dir"],
+        "git": bool(github.git_path()),
+        "gh_cli": github.gh_cli_found(),
+    }
+
+
 def public_connections(settings: dict) -> list[dict]:
     return [{**mcp_client.public(s), **MCP.state(s["id"])} for s in settings["mcp_servers"]]
 
@@ -644,6 +683,10 @@ def enabled_tool_specs(settings: dict, body: dict, missing: list | None = None) 
         disabled.add("sandbox")  # don't offer a tool that cannot work yet
     if not (settings["e2b_api_key"] and desktop.installed()):
         disabled.add("desktop")
+    if not github.git_path():
+        disabled.update({"git", "git_save", "github"})
+    elif not gh_settings(settings)["token"]:
+        disabled.add("github")
     chosen = [t for t in tools.TOOLS if t["name"] not in disabled]
     if any(s.get("enabled", True) for s in settings["mcp_servers"]):
         outside, absent = MCP.specs(settings["mcp_servers"], settings["workspace"], wait=MCP_WAIT)
@@ -678,6 +721,19 @@ def run_agent_tool(name: str, args: dict, workspace, cancelled, on_output=None) 
             return True, tools._websearch(workspace, args, key), []
         except tools.ToolError as e:
             return False, str(e), []
+    if name in ("git", "git_save", "github"):
+        with _settings_lock:
+            account = gh_settings(load_settings())
+        try:
+            if name == "git":
+                return True, github.git_tool(workspace, args or {}), []
+            if name == "git_save":
+                return True, github.git_save_tool(workspace, args or {}, account, account["token"]), []
+            return True, github.github_tool(workspace, args or {}, account["token"]), []
+        except github.GitHubError as e:
+            return False, str(e), []
+        except (TypeError, ValueError) as e:
+            return False, f"Bad arguments: {e}", []
     if name == "desktop":
         with _settings_lock:
             api_key = load_settings()["e2b_api_key"]
@@ -5310,6 +5366,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/room/files": self._save_room_files,
             "/api/roblox": self._roblox,
             "/api/desktop": self._desktop,
+            "/api/github": self._github,
             "/api/society/run": self._society_run,
             "/api/initiative": self._initiative,
             "/api/brief": self._brief,
@@ -6314,6 +6371,82 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         finally:
             stream.close()
+
+    def _github(self, body: dict) -> None:
+        """GitHub from the settings page: connect, list and clone repositories, and sync the project."""
+        action = str(body.get("action") or "status")
+        with _settings_lock:
+            settings = load_settings()
+        g = gh_settings(settings)
+        token = g["token"]
+
+        def save(change: dict) -> dict:
+            with _settings_lock:
+                fresh = load_settings()
+                current = fresh.get("github") if isinstance(fresh.get("github"), dict) else {}
+                fresh["github"] = {k: v for k, v in {**current, **change}.items() if v not in (None, "")}
+                save_settings(fresh)
+                return fresh
+
+        def project() -> dict:
+            with _settings_lock:
+                ws = load_settings()["workspace"]
+            return {"workspace": ws, **github.repo_state(ws)} if Path(ws).is_dir() else {"workspace": ws, "git": bool(github.git_path())}
+
+        try:
+            if action == "status":
+                return self._send_json({"github": public_github(settings), "project": project()})
+            if action == "connect":
+                new = github.gh_cli_token() if body.get("use_gh") else str(body.get("token") or "").strip()
+                if not new:
+                    return self._error("Paste a GitHub token first.")
+                if not re.fullmatch(r"[A-Za-z0-9_]{20,255}", new):
+                    return self._error("That doesn't look like a GitHub token. They start with ghp_ or github_pat_.")
+                who = github.whoami(new)
+                fresh = save({"token": new, **{k: who[k] for k in ("login", "name", "id", "email")}, "warning": who["warning"] or None})
+                return self._send_json({**public_settings(fresh), "github_check": who})
+            if action == "disconnect":
+                with _settings_lock:
+                    fresh = load_settings()
+                    keep = gh_settings(fresh)["clone_dir"]
+                    fresh["github"] = {"clone_dir": keep} if keep != str(DEFAULT_CLONE_DIR) else {}
+                    save_settings(fresh)
+                return self._send_json(public_settings(fresh))
+            if action == "clone_dir":
+                where = Path(str(body.get("path") or "").strip().strip('"')).expanduser()
+                if not str(where) or not where.is_absolute():
+                    return self._error("Give a full folder path, like C:\\Users\\you\\Projects.")
+                if tools._is_protected(where):
+                    return self._error("That folder is protected.")
+                return self._send_json(public_settings(save({"clone_dir": str(where)})))
+            if not token:
+                return self._error("Connect GitHub first.")
+            if action == "repos":
+                return self._send_json({"repos": github.list_repos(token, str(body.get("query") or ""))})
+            if action == "clone":
+                dest = github.clone(token, str(body.get("full_name") or ""), g["clone_dir"])
+                with _settings_lock:
+                    fresh = load_settings()
+                    fresh["workspace"] = str(dest.resolve())
+                    remember_workspace(fresh, fresh["workspace"])
+                    save_settings(fresh)
+                return self._send_json({**public_settings(fresh), "cloned": str(dest), "project": project()})
+            root = github.repo_root(settings["workspace"])
+            if not root:
+                return self._error("The project folder isn't a git repository.")
+            if action == "pull":
+                said = github.pull(token, root)
+            elif action == "commit_push":
+                said = github.commit(root, str(body.get("message") or ""), g)
+                if github.remote_repo(root):
+                    said += "\n" + github.push(token, root)
+            elif action == "push":
+                said = github.push(token, root)
+            else:
+                return self._error("Unknown GitHub action.")
+            return self._send_json({"said": said, "project": project()})
+        except github.GitHubError as e:
+            return self._error(str(e))
 
     def _desktop(self, body: dict) -> None:
         """The bots' cloud desktop: start it, stop it, or look at it."""

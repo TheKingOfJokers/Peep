@@ -1230,31 +1230,50 @@
     }
 
     /* ---------- Who answers ---------- */
-    .who-panel { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 30; width: min(468px, calc(100vw - 40px)); max-height: min(520px, 68vh); overflow-y: auto; padding: 12px; border: none; border-radius: 18px; }
-    .who-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding-inline-start: 4px; }
-    .who-title { font-size: 14px; font-weight: 600; }
-    .who-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
-    .pick-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 14px 8px 10px; border-radius: 16px; background: var(--soft); text-align: center; cursor: pointer; transition: background-color var(--t-fast) ease, transform var(--t-press) var(--ease-out); }
-    .pick-card:active { transform: scale(0.97); }
-    .pick-card.on { background: var(--selected); }
-    .pick-face { display: grid; place-items: center; height: 50px; transition: opacity var(--t-fast) ease; }
-    #teamRows .pick-card:not(.on) :is(.pick-face, .pick-name, .pick-sub) { opacity: 0.45; }
-    .pick-name, .pick-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .pick-name { margin-top: 4px; font-size: 13.5px; font-weight: 600; }
-    .pick-sub { font-size: 11.5px; color: var(--muted); }
-    .pick-mark { position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 7px; background: var(--card); color: transparent; }
-    .pick-card.on .pick-mark { background: var(--ink); color: var(--bg); }
-    .pick-card .lead-pill { margin-top: 7px; }
+    .who-panel { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; width: min(372px, calc(100vw - 32px)); max-height: min(540px, 70vh); display: flex; flex-direction: column; padding: 0; border-radius: 12px; outline: none; overflow: hidden; }
+    .who-panel, .who-panel.open { --shift: 3px; transition-duration: 70ms; }
+    .who-panel:not(.open) { transition: opacity 60ms ease, transform 60ms ease, visibility 0s linear 60ms; }
+    .who-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 6px; }
+    .who-head .mode-seg { padding: 2px; border-radius: 8px; }
+    .who-head .mode-btn { height: 24px; padding: 0 10px; font-size: 12.5px; border-radius: 6px; }
+    .who-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding-inline-end: 4px; }
+    #whoBots, #whoTeam { min-height: 0; overflow-y: auto; }
+    #whoTeam:not([hidden]) { display: flex; flex-direction: column; flex: 1; }
+    #whoBots[hidden] { display: none; }
+    .who-list { display: flex; flex-direction: column; padding: 2px 4px 4px; }
+    #teamRows { flex-shrink: 0; }
+    .who-row, .who-mode { position: relative; display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 0 8px; border-radius: 7px; cursor: pointer; user-select: none; }
+    .who-row:hover, .who-mode:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+    .who-box { width: 14px; height: 14px; flex-shrink: 0; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: 4px; color: transparent; }
+    .who-row.on .who-box { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+    .who-face { width: 22px; height: 22px; flex-shrink: 0; display: grid; place-items: center; }
+    .who-face svg { width: 22px; height: 22px; }
+    #teamRows .who-row:not(.on) :is(.who-face, .who-name) { opacity: 0.5; }
+    .who-text { min-width: 0; flex: 1; display: flex; align-items: baseline; gap: 7px; overflow: hidden; white-space: nowrap; }
+    .who-name { font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 60%; }
+    .who-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+    .who-tick { width: 14px; flex-shrink: 0; display: grid; place-items: center; color: var(--ink); visibility: hidden; }
+    .who-row.on .who-tick, .who-mode[aria-checked="true"] .who-tick { visibility: visible; }
+    .who-lead { height: 20px; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: none; border-radius: 5px; background: transparent; font-size: 11.5px; font-weight: 500; color: var(--muted); cursor: pointer; opacity: 0; }
+    .who-lead:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+    .who-row.on:hover .who-lead { opacity: 1; }
+    .who-lead.is-lead { opacity: 1; color: var(--ink); cursor: default; }
+    .who-row:not(.on) .who-lead { display: none; }
+    .who-sec { flex-shrink: 0; margin: 2px 12px 0; padding: 8px 0 4px; border-top: 1px solid var(--line); font-size: 11.5px; font-weight: 500; color: var(--muted); }
+    .who-modes { display: flex; flex-direction: column; padding: 0 4px 4px; }
+    .who-mode { min-height: 30px; }
+    .who-mode .who-name { max-width: none; }
+    .who-foot { flex-shrink: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 32px; padding: 0 6px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+    .who-link { flex-shrink: 0; height: 22px; padding: 0 6px; border: none; border-radius: 5px; background: transparent; font-size: 12px; color: var(--muted); cursor: pointer; }
+    .who-link:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+    .who-foot[hidden] { display: none; }
+    @media (hover: none) { .who-row.on .who-lead { opacity: 1; } }
     .lead-pill { height: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-large); background: var(--card); font-size: 12px; font-style: normal; font-weight: 600; color: var(--ink-2); white-space: nowrap; cursor: pointer; transition: background-color var(--t-fast) ease, color var(--t-fast) ease, border-color var(--t-fast) ease, transform var(--t-press) var(--ease-out); }
     .lead-pill svg { color: #e8a317; }
     .lead-pill:active { transform: scale(0.95); }
     .lead-pill.on { border-color: var(--ink); background: var(--ink); color: var(--bg); }
     .lead-pill.on svg { color: #ffc53d; }
     em.lead-pill { height: 24px; cursor: default; }
-    .who-style { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 10px; padding: 3px; border-radius: var(--r-large); background: var(--soft); }
-    .who-style button { height: 30px; border: none; border-radius: 9px; background: transparent; font-size: 12.5px; font-weight: 500; color: var(--muted); cursor: pointer; }
-    .who-style button[aria-checked="true"] { background: var(--card); color: var(--ink); }
-    .who-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-inline-start: 4px; }
 
     /* ---------- Cards that hold bots ---------- */
     .bot-list { gap: 4px; }
@@ -2083,6 +2102,89 @@
     .desk-empty { max-width: 460px; display: flex; flex-direction: column; gap: 10px; padding: 24px; text-align: center; font-size: 13.5px; line-height: 1.5; }
     .desk-empty b { font-size: 16px; }
     .desk-empty .room-btn { align-self: center; }
+
+    /* ---------- The Peep Crew in onboarding: a character select ---------- */
+    .crew-step { max-width: 540px; gap: 22px; }
+    .crew-stage { --c: var(--ink); display: flex; align-items: center; gap: 18px; min-height: 120px; padding: 0 8px; }
+    .crew-big { width: 104px; height: 104px; flex-shrink: 0; display: grid; place-items: center; }
+    .crew-say { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+    .crew-bubble {
+      position: relative; align-self: flex-start; max-width: 100%; margin: 0; padding: 12px 16px; border-radius: 16px;
+      background: var(--soft); font-size: 16px; line-height: 1.45; font-weight: 500; color: var(--ink); text-wrap: pretty;
+    }
+    .crew-bubble::before { content: ""; position: absolute; top: 18px; inset-inline-start: -6px; width: 12px; height: 12px; background: inherit; transform: rotate(45deg); border-radius: 2px; }
+    .crew-who { margin: 0; padding-inline-start: 4px; font-size: 13px; color: var(--muted); }
+    .crew-who b { color: var(--c); font-weight: 600; }
+    .crew-stage.swap .crew-big { animation: crewIn 180ms var(--ease-out) both; }
+    .crew-stage.swap .crew-bubble { animation: crewIn 180ms var(--ease-out) 30ms both; }
+    @keyframes crewIn { from { opacity: 0; transform: translateY(4px); } }
+    .crew-roster { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .crew-pick {
+      position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0 8px;
+      border: none; border-radius: 14px; background: transparent; color: var(--ink); cursor: pointer;
+      transition: background-color 100ms ease, transform var(--t-press) var(--ease-out);
+    }
+    .crew-pick:hover, .crew-pick:focus-visible { background: color-mix(in srgb, var(--c) 10%, transparent); outline: none; }
+    .crew-pick:active { transform: scale(0.96); }
+    .crew-av { position: relative; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--c) 14%, transparent); transition: opacity 120ms ease, filter 120ms ease, background-color 120ms ease; }
+    .crew-nm { font-size: 12.5px; font-weight: 500; transition: color 120ms ease; }
+    .crew-badge { position: absolute; top: 8px; inset-inline-end: calc(50% - 32px); width: 18px; height: 18px; display: grid; place-items: center; border: 2px solid var(--bg); border-radius: 50%; background: var(--c); color: #fff; transition: opacity 120ms ease, transform 120ms var(--ease-out); }
+    .crew-badge svg { width: 9px; height: 9px; }
+    .crew-role { margin-top: -5px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--c); }
+    .crew-pick.lead { cursor: default; }
+    .crew-pick.lead:active { transform: none; }
+    .crew-pick.off .crew-av { opacity: 0.35; filter: grayscale(1); background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+    .crew-pick.off .crew-nm { color: var(--muted); }
+    .crew-pick.off .crew-badge { opacity: 0; transform: scale(0.6); }
+    .crew-hint { margin: -10px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
+    .crew-alt { align-self: center; margin-top: -10px; padding: 4px 8px; border: none; border-radius: 6px; background: transparent; font-size: 13px; color: var(--muted); cursor: pointer; }
+    .crew-alt:hover { color: var(--ink); }
+    @media (max-width: 560px) {
+      .crew-roster { grid-template-columns: repeat(3, 1fr); }
+      .crew-big { width: 76px; height: 76px; }
+      .crew-big svg { width: 76px; height: 76px; }
+      .crew-bubble { font-size: 14.5px; }
+    }
+
+    /* ---------- GitHub ---------- */
+    .gh-card { gap: 12px; }
+    .gh-card .roblox-logo { width: 34px; height: 34px; border-radius: 9px; background: var(--ink); color: var(--bg); }
+    .gh-card #ghState.ok { color: var(--muted); }
+    .gh-connect, .gh-project, .gh-repos { display: flex; flex-direction: column; gap: 8px; }
+    .gh-card #ghAbout[hidden], .gh-connect[hidden], .gh-project[hidden], .gh-repos[hidden], .gh-warn[hidden], .gh-cli[hidden], .gh-key[hidden] { display: none; }
+    .gh-cli { align-self: flex-start; }
+    .gh-key { display: flex; gap: 8px; }
+    .gh-key .input { flex: 1; min-width: 0; height: 34px; }
+    .gh-warn { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); font-size: 12.5px; }
+    .gh-quiet { flex-shrink: 0; height: 28px; padding: 0 8px; border: none; border-radius: 6px; background: transparent; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+    .gh-quiet:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+    .gh-quiet[hidden] { display: none; }
+    .gh-project { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+    .gh-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+    .gh-proj-words { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .gh-proj-words b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gh-proj-words small { font-size: 12px; color: var(--muted); }
+    .gh-box { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
+    .gh-find { display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--line); color: var(--muted); }
+    .gh-find input { flex: 1; min-width: 0; height: 36px; padding: 0; border: none; outline: none; background: transparent; box-shadow: none; font: inherit; font-size: 13px; color: var(--ink); }
+    .gh-list { max-height: 288px; overflow-y: auto; display: flex; flex-direction: column; }
+    .gh-item { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 8px 6px 12px; min-width: 0; }
+    .gh-item + .gh-item { border-top: 1px solid var(--line); }
+    .gh-item:hover { background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+    .gh-ic { width: 14px; height: 14px; flex-shrink: 0; display: grid; color: var(--muted); }
+    .gh-item-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .gh-item-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+    [dir="rtl"] .gh-item-name { justify-content: flex-end; }
+    .gh-item-name b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+    .gh-item-name span { flex-shrink: 100; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+    .gh-item small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gh-act { flex-shrink: 0; height: 26px; min-width: 60px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 6px; background: transparent; font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer; }
+    .gh-act:hover:not(:disabled) { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+    .gh-act:disabled { cursor: default; color: var(--muted); }
+    .gh-item.current .gh-act { border-color: transparent; color: var(--ok); }
+    .gh-list .muted { padding: 14px 12px; font-size: 12.5px; }
+    .gh-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+    .gh-where { min-width: 0; padding-inline-start: 2px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   </style>
 </head>
 <body class="booting loading">
@@ -2329,20 +2431,20 @@
                 </button>
                 <div class="plus-menu who-panel" id="whoMenu" role="dialog" aria-label="Who answers">
                   <div class="who-head">
-                    <span class="who-title">Who answers</span>
                     <div class="mode-seg" role="radiogroup" aria-label="Who answers">
                       <button type="button" class="mode-btn active" role="radio" aria-checked="true" data-mode="solo">One bot</button>
-                      <button type="button" class="mode-btn" role="radio" aria-checked="false" data-mode="team">A team</button>
+                      <button type="button" class="mode-btn" role="radio" aria-checked="false" data-mode="team">Team</button>
                     </div>
+                    <span class="who-count" id="teamPopCount"></span>
                   </div>
-                  <div class="who-grid" id="whoBots" role="radiogroup" aria-label="Bots"></div>
+                  <div class="who-list" id="whoBots" role="radiogroup" aria-label="Bots"></div>
                   <div id="whoTeam" hidden>
-                    <div class="who-grid" id="teamRows" role="group" aria-label="Team members"></div>
-                    <div class="who-style" id="whoStyle" role="radiogroup" aria-label="How they work"></div>
-                    <div class="who-foot">
-                      <span class="pop-count" id="teamPopCount"></span>
-                      <button type="button" class="outline-btn" id="customizeTeam">Customize team</button>
-                    </div>
+                    <div class="who-list" id="teamRows" role="group" aria-label="Team members"></div>
+                    <div class="who-sec">How they answer</div>
+                    <div class="who-modes" id="whoStyle" role="radiogroup" aria-label="How they work"></div>
+                  </div>
+                  <div class="who-foot">
+                    <button type="button" class="who-link" id="customizeTeam">Team settings</button>
                   </div>
                 </div>
               </div>
@@ -2569,6 +2671,51 @@
             </div>
             <div id="catList"></div>
           </div>
+
+          <section class="set-card gh-card" id="ghCard" aria-labelledby="ghName">
+            <div class="roblox-head">
+              <span class="roblox-logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.580 0 0 3.580 0 8c0 3.540 2.290 6.530 5.470 7.590.400.070.550-.170.550-.380 0-.190-.010-.820-.010-1.490-2.010.370-2.530-.490-2.690-.940-.090-.230-.480-.940-.820-1.130-.280-.150-.680-.520-.010-.530.630-.010 1.080.580 1.230.820.720 1.210 1.870.870 2.330.660.070-.520.280-.870.510-1.070-1.780-.200-3.640-.890-3.640-3.950 0-.870.310-1.590.820-2.150-.080-.200-.360-1.020.080-2.120 0 0 .670-.210 2.200.820.640-.180 1.320-.270 2-.270.680 0 1.360.090 2 .270 1.530-1.040 2.200-.820 2.200-.820.440 1.100.160 1.920.080 2.120.510.560.820 1.270.820 2.150 0 3.070-1.870 3.750-3.650 3.950.290.250.540.730.540 1.480 0 1.070-.010 1.930-.010 2.200 0 .210.150.460.550.380A8.013 8.013 0 0016 8c0-4.420-3.580-8-8-8z"/></svg></span>
+              <div class="roblox-words"><b id="ghName">GitHub</b><small id="ghState">Not connected</small></div>
+              <button type="button" class="gh-quiet" id="ghDisconnect" hidden>Disconnect</button>
+            </div>
+            <small class="muted" id="ghAbout">Connect your account so your bots can clone your repositories, read and edit their files, commit, push and open pull requests. Your token stays on this computer.</small>
+            <div class="gh-connect" id="ghConnect">
+              <button type="button" class="room-btn primary gh-cli" id="ghUseCli" hidden>Use my GitHub CLI sign-in</button>
+              <div class="gh-key">
+                <input class="input ltr" id="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a token: ghp_… or github_pat_…" aria-label="GitHub token" />
+                <button type="button" class="room-btn primary" id="ghSave">Connect</button>
+              </div>
+              <small class="muted"><a class="ob-link" href="https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&amp;description=Peep%20Bot" target="_blank" rel="noopener noreferrer">Make a token</a> with the <b>repo</b> scope (and <b>workflow</b> if bots will edit GitHub Actions).</small>
+            </div>
+            <small class="gh-warn" id="ghWarn" hidden></small>
+            <div class="gh-project" id="ghProject" hidden>
+              <div class="gh-row">
+                <div class="gh-proj-words"><b id="ghRepo"></b><small id="ghBranch"></small></div>
+                <button type="button" class="room-btn" id="ghPull">Pull</button>
+              </div>
+              <div class="gh-key">
+                <input class="input" id="ghMessage" maxlength="200" autocomplete="off" dir="auto" placeholder="What changed? (commit message)" aria-label="Commit message" />
+                <button type="button" class="room-btn primary" id="ghCommit">Commit and push</button>
+              </div>
+            </div>
+            <div class="gh-repos" id="ghRepos" hidden>
+              <div class="gh-box">
+                <label class="gh-find">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></svg>
+                  <input id="ghSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Search your repositories" aria-label="Search your repositories" />
+                </label>
+                <div class="gh-list" id="ghList"></div>
+              </div>
+              <div class="gh-foot">
+                <span class="gh-where" id="ghWhere"></span>
+                <button type="button" class="gh-quiet" id="ghChange">Change folder</button>
+              </div>
+              <div class="gh-key" id="ghDirRow" hidden>
+                <input class="input ltr" id="ghDir" autocomplete="off" spellcheck="false" aria-label="Clone new repositories into which folder?" />
+                <button type="button" class="room-btn primary" id="ghDirSave">Save</button>
+              </div>
+            </div>
+          </section>
 
           <section class="set-card backup-card" id="backupCard" aria-labelledby="backupName">
             <div class="sandbox-head">
@@ -3085,7 +3232,43 @@
 
       // empty chat and team picker
       "Ask anything, attach files, or point me at a project folder.": "اسأل أي شيء، أو أرفق ملفات، أو وجّهني إلى مجلد مشروع.",
-      "Who answers": "من يرد", "One bot": "بوت واحد", "A team": "فريق", "Bots": "البوتات", "Team": "الفريق", "Your team": "فريقك",
+      "Who answers": "من يرد", "GitHub": "GitHub", "Not connected": "غير متصل", "Disconnect": "قطع الاتصال",
+      "Connect your account so your bots can clone your repositories, read and edit their files, commit, push and open pull requests. Your token stays on this computer.":
+        "اربط حسابك لتتمكن بوتاتك من نسخ مستودعاتك وقراءة ملفاتها وتعديلها وحفظ التغييرات ورفعها وفتح طلبات الدمج. يبقى الرمز على هذا الجهاز.",
+      "Use my GitHub CLI sign-in": "استخدم تسجيل دخولي في GitHub CLI", "Make a token": "أنشئ رمزًا", "Your repositories": "مستودعاتك",
+      "Search your repositories": "ابحث في مستودعاتك", "Clone and open": "انسخ وافتح", "Clone": "انسخ", "In use": "قيد الاستخدام", "Change folder": "تغيير المجلد",
+      "Private repository": "مستودع خاص", "Public repository": "مستودع عام", "Open now": "مفتوح الآن", "Cloning…": "جارٍ النسخ…",
+      "Private": "خاص", "Read only": "للقراءة فقط", "Pull": "اسحب", "Push": "ارفع", "Commit and push": "احفظ وارفع", "Commit": "احفظ",
+      "What changed? (commit message)": "ما الذي تغيّر؟ (رسالة الحفظ)", "Project folder": "مجلد المشروع", "no changes": "لا تغييرات",
+      "Loading your repositories…": "جارٍ تحميل مستودعاتك…", "No repository matches that.": "لا يوجد مستودع مطابق.", "No repositories yet.": "لا توجد مستودعات بعد.",
+      "Clones go to": "تُنسخ إلى", "Clone new repositories into which folder?": "في أي مجلد تُنسخ المستودعات الجديدة؟",
+      "Click again to disconnect": "اضغط مرة أخرى لقطع الاتصال", "Committed and pushed": "تم الحفظ والرفع", "Committed": "تم الحفظ", "Pushed": "تم الرفع",
+      "updated today": "حُدّث اليوم", "updated yesterday": "حُدّث أمس",
+      "Push to GitHub and open pull requests": "الرفع إلى GitHub وفتح طلبات الدمج", "Look at git": "عرض git", "Save with git": "الحفظ بـ git", "Push to GitHub": "الرفع إلى GitHub", "Meet the Peep Crew": "تعرّف على طاقم Peep", "Hire the crew": "وظّف الطاقم", "Just Peep": "Peep فقط",
+      "Six bots that work as one team. Peep leads and hands out the work; the rest each have their own job, and their own sense of humour. Leave anyone out you don't need.":
+        "ستة بوتات تعمل كفريق واحد. Peep يقود ويوزّع العمل، ولكل واحد من الباقين مهمته وروح الدعابة الخاصة به. استبعد من لا تحتاجه.",
+      "One bot instead": "بوت واحد بدلًا من ذلك", "Start with one bot instead": "ابدأ ببوت واحد بدلًا من ذلك",
+      "Hi, I'm Peep. I run this lot. Point at anyone to meet them.": "مرحبًا، أنا Peep وأدير هذه المجموعة. أشر إلى أي واحد لتتعرّف عليه.",
+      "Six bots that work as one team. Tap a face to leave them out.": "ستة بوتات تعمل كفريق واحد. اضغط على وجه لاستبعاده.",
+      "Peep always comes along": "Peep يأتي دائمًا",
+      "Six bots, one team. Peep leads and the rest pitch in, each with their own job and their own jokes. Tap anyone to leave them out.":
+        "ستة بوتات وفريق واحد. Peep يقود والباقون يساعدون، لكل منهم مهمته ونكاته. اضغط على أي واحد لاستبعاده.", "Back to the crew": "العودة إلى الطاقم", "Add the Peep Crew": "أضف طاقم Peep",
+      "The Peep Crew is here": "وصل طاقم Peep", "Peep is ready": "Peep جاهز", "Meet your crew": "تعرّف على طاقمك",
+      "Six bots that work as a team, led by Peep. Or make your own.": "ستة بوتات تعمل كفريق بقيادة Peep. أو اصنع بوتك الخاص.",
+      "Runs the crew": "يدير الطاقم", "Builds and fixes": "يبني ويصلح", "Digs up facts": "ينقّب عن الحقائق", "Finds the holes": "يكتشف الثغرات",
+      "Words and ideas": "كلمات وأفكار", "Plans and timing": "الخطط والتوقيت",
+      "Right, crew. Who's on it?": "حسنًا يا طاقم، من سيتولاها؟", "Already built it. Twice.": "بنيتها بالفعل. مرتين.",
+      "Source? I have four.": "المصدر؟ عندي أربعة.", "Hm. What could go wrong.": "همم. وما الذي قد يسوء؟",
+      "Darling, it needs a twist.": "عزيزي، تحتاج إلى لمسة مفاجئة.", "We have twelve minutes. Plenty.": "لدينا اثنتا عشرة دقيقة. وقت كافٍ.",
+      "Cheerful, unflappable and a bit bossy in a nice way.": "مرح وهادئ الأعصاب ومتسلّط قليلًا بلطف.",
+      "Fast, confident, slightly too eager to ship.": "سريع وواثق ومتحمّس للإطلاق أكثر من اللازم قليلًا.",
+      "Curious, precise and delighted by obscure facts.": "فضولي ودقيق ويعشق الحقائق الغريبة.",
+      "Deadpan sceptic with a kind heart.": "متشكك جاد الملامح بقلب طيب.",
+      "Theatrical, full of ideas, cuts the fluff when asked.": "مسرحي ومليء بالأفكار ويختصر الحشو عند الطلب.",
+      "Calm, organised, makes chaos into checklists.": "هادئ ومنظّم ويحوّل الفوضى إلى قوائم مهام.", "How they answer": "طريقة الرد", "Team settings": "إعدادات الفريق",
+      "Lead hands out the work": "القائد يوزّع العمل", "Everyone works, lead combines": "الجميع يعمل والقائد يجمع",
+      "Two rounds, then the lead answers": "جولتان ثم يجيب القائد", "Proposals and a vote": "اقتراحات وتصويت",
+      "A group chat you can join": "دردشة جماعية يمكنك الانضمام إليها", "One bot": "بوت واحد", "A team": "فريق", "Bots": "البوتات", "Team": "الفريق", "Your team": "فريقك",
       "Team members": "أعضاء الفريق", "How they work": "طريقة العمل", "Customize team": "تخصيص الفريق", "Teammate": "عضو في الفريق",
       "Lead": "القائد", "Make lead": "اجعله القائد", "A team needs at least 2 bots": "يحتاج الفريق إلى بوتين على الأقل",
       "No provider yet": "لا يوجد مزوّد بعد", "No model yet": "لا يوجد نموذج بعد",
@@ -3523,6 +3706,15 @@
       [/^(\d+) of (\d+) done$/, (m) => `اكتمل ${m[1]} من ${m[2]}`],
       [/^(\d+) of (\d+) in the team$/, (m) => `${m[1]} من ${m[2]} في الفريق`],
       [/^(\d+) of (\d+)$/, (m) => `${m[1]} من ${m[2]}`],
+      [/^(\d+) bots$/, (m) => `${m[1]} بوتات`],
+      [/^Connected as (.+)$/, (m) => `متصل باسم ${m[1]}`],
+      [/^GitHub connected as (.+)$/, (m) => `تم ربط GitHub باسم ${m[1]}`],
+      [/^on (.+)$/, (m) => `على ${m[1]}`],
+      [/^(\d+) changed$/, (m) => `${m[1]} تغيير`],
+      [/^(\d+) to push$/, (m) => `${m[1]} للرفع`],
+      [/^(\d+) to pull$/, (m) => `${m[1]} للسحب`],
+      [/^updated (\d+) days ago$/, (m) => `حُدّث قبل ${m[1]} يومًا`],
+      [/^updated (\d+) months ago$/, (m) => `حُدّث قبل ${m[1]} أشهر`],
       [/^(Waiting|Working|Done|Failed|Skipped) · after (.+)$/, (m) => `${word(m[1])} · بعد ${m[2]}`],
       [/^after (.+)$/, (m) => `بعد ${m[1]}`],
       [/^Running · (\d+)s$/, (m) => `يعمل · ${m[1]} ث`],
@@ -4367,6 +4559,7 @@
     const whoTeam = document.getElementById("whoTeam");
     const teamPopCount = document.getElementById("teamPopCount");
     const teamRows = document.getElementById("teamRows");
+    const whoStyleEl = document.getElementById("whoStyle");
     const CHECK_SVG = `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.4 19.4 2.6 12.6l3.2-3.2 3.6 3.6 8.8-8.8 3.2 3.2z"/></svg>`;
     const CROWN_SVG = `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 7l5 4 5-8 5 8 5-4-2 13H4z"/></svg>`;
 
@@ -4389,73 +4582,79 @@
 
     // a lead is shown and chosen with the same button everywhere
     function paintLeadPill(button, leads) {
-      setHTML(button, `${CROWN_SVG}<span>${leads ? "Lead" : "Make lead"}</span>`);
+      setHTML(button, `<span>${leads ? "Lead" : "Make lead"}</span>`);
       button.classList.toggle("on", leads);
       button.setAttribute("aria-pressed", String(leads));
     }
 
     const botRole = (id) => appSettings?.agents?.[id]?.job || agentModel(id) || "";
 
-    function pickCard(agent) {
-      const card = elem("div", "pick-card");
-      card.tabIndex = 0;
-      card.innerHTML = `<span class="pick-mark">${CHECK_SVG}</span><span class="pick-face"></span><span class="pick-name" dir="auto"></span><span class="pick-sub" dir="auto"></span>`;
-      return card;
+    // one compact row per bot: [box] face  name  role ........ [lead] [tick]
+    function whoRow(agent, team) {
+      const row = elem("div", "who-row");
+      row.dataset.id = agent.dataset.id;
+      row.setAttribute("role", team ? "checkbox" : "radio");
+      row.innerHTML = (team ? `<span class="who-box">${CHECK_SVG.replace(/11/g, "9")}</span>` : "") +
+        `<span class="who-face"></span><span class="who-text"><span class="who-name" dir="auto"></span><span class="who-sub" dir="auto"></span></span>` +
+        (team ? "" : `<span class="who-tick">${CHECK_SVG.replace(/11/g, "12")}</span>`);
+      return row;
     }
 
-    function paintCard(card, agent) {
-      setHTML(card.querySelector(".pick-face"), botSvg(agent, 46));
-      setText(card.querySelector(".pick-name"), getName(agent));
-      setText(card.querySelector(".pick-sub"), botRole(agent.dataset.id) || "\u00a0");
-      card.title = [getName(agent), botRole(agent.dataset.id), agentModel(agent.dataset.id)].filter((x, i, a) => x && a.indexOf(x) === i).join(" \u00b7 ");
+    function paintRow(row, agent) {
+      const id = agent.dataset.id;
+      const sig = [getName(agent), botRole(id), agent.color, agent.shape, agent.eyes, agent.hat].join("|");
+      if (row._sig === sig) return;
+      row._sig = sig;
+      setHTML(row.querySelector(".who-face"), botSvg(agent, 22));
+      setText(row.querySelector(".who-name"), getName(agent));
+      setText(row.querySelector(".who-sub"), botRole(id));
+      row.title = [getName(agent), botRole(id), agentModel(id)].filter((x, i, a) => x && a.indexOf(x) === i).join(" · ");
     }
 
-    const onPress = (el, run) => {
-      el.addEventListener("click", run);
-      el.addEventListener("keydown", (e) => {
-        if (e.target === el && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          run();
-        }
-      });
-    };
+    function makeLead(agent) {
+      const id = agent.dataset.id;
+      if (!teamIds.has(id) || leadId === id) return;
+      leadId = id;
+      paintSelection();
+      rememberLineup();
+      react(agent.id, "happy", 900);
+    }
 
     function buildTeamRow(agent) {
-      const id = agent.dataset.id;
-      const row = pickCard(agent);
-      row.setAttribute("role", "checkbox");
-      const lead = elem("button", "lead-pill");
+      const row = whoRow(agent, true);
+      const lead = elem("button", "who-lead");
       lead.type = "button";
       lead.addEventListener("click", (e) => {
         e.stopPropagation();
-        leadId = id;
-        paintSelection();
-        rememberLineup();
-        react(agent.id, "happy", 900);
+        makeLead(agent);
       });
-      row.append(lead);
-      onPress(row, () => toggleMember(agent));
+      row.querySelector(".who-text").after(lead);
+      row.addEventListener("click", () => toggleMember(agent));
       teamRows.appendChild(row);
       return { row, lead };
     }
 
     function renderTeamRows() {
       const activeCount = teamIds.size;
-      if (teamPopCount) teamPopCount.textContent = `${activeCount} of ${agents.length} in the team`;
       agents.forEach((a) => {
         const id = a.dataset.id;
         const on = teamIds.has(id);
+        const leads = on && id === leadId;
         let v = teamRowEls.get(a);
         if (!v) teamRowEls.set(a, (v = buildTeamRow(a)));
-        paintCard(v.row, a);
+        paintRow(v.row, a);
         v.row.classList.toggle("on", on);
         v.row.setAttribute("aria-checked", String(on));
-        if (on && activeCount <= 2) v.row.title = "A team needs at least 2 bots";
-        v.lead.style.visibility = on ? "" : "hidden";
-        paintLeadPill(v.lead, on && id === leadId);
+        if (v.lead._leads !== leads) {
+          v.lead._leads = leads;
+          setText(v.lead, tr(leads ? "Lead" : "Make lead"));
+          v.lead.classList.toggle("is-lead", leads);
+          v.lead.setAttribute("aria-pressed", String(leads));
+          }
       });
       const style = appSettings?.team?.style || "auto";
-      document.querySelectorAll("#whoStyle button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.style === style)));
+      whoStyleEl.querySelectorAll(".who-mode").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.style === style)));
+      if (teamMode && teamPopCount) teamPopCount.textContent = `${activeCount} of ${agents.length}`;
     }
 
     // The composer chip that says who will answer, and its menu
@@ -4480,23 +4679,39 @@
       });
       whoBots.hidden = teamMode;
       whoTeam.hidden = !teamMode;
-      whoBots.replaceChildren(
-        ...agents.map((bot) => {
-          const card = pickCard(bot);
-          paintCard(card, bot);
-          card.setAttribute("role", "radio");
-          card.setAttribute("aria-checked", String(bot === activeAgent));
-          card.classList.toggle("on", bot === activeAgent);
-          onPress(card, () => {
-            closeChipMenus();
-            selectAgent(bot);
-            input.focus();
-          });
-          return card;
-        })
-      );
+      document.querySelector(".who-foot").hidden = !teamMode;
+      if (!teamMode) teamPopCount.textContent = agents.length > 1 ? `${agents.length} bots` : "";
+      if (whoBots.childElementCount !== agents.length) {
+        whoBots.replaceChildren(...agents.map((bot) => {
+          const row = whoRow(bot, false);
+          row.addEventListener("click", () => pickSolo(agentById(row.dataset.id)));
+          return row;
+        }));
+      }
+      [...whoBots.children].forEach((row, i) => {
+        const bot = agents[i];
+        if (row.dataset.id !== bot.dataset.id) row._sig = "";
+        row.dataset.id = bot.dataset.id;
+        paintRow(row, bot);
+        const on = bot === activeAgent;
+        row.classList.toggle("on", on);
+        row.setAttribute("aria-checked", String(on));
+      });
     }
 
+    function pickSolo(bot) {
+      if (!bot || bot === MISSING_BOT) return;
+      closeChipMenus();
+      selectAgent(bot);
+      input.focus();
+    }
+
+    function setStyle(key) {
+      if (!key || !appSettings?.team || appSettings.team.style === key) return;
+      appSettings.team = { ...appSettings.team, style: key }; // show it now, save behind
+      renderTeamRows();
+      saveTeam({ style: key });
+    }
     function paintSelection() {
       paintWho();
       renderTeamRows();
@@ -4696,7 +4911,7 @@
               card.append(textNode("b", "", getName(a)), textNode("span", "", roleOf(a.id) || "Teammate"));
               if (a.id === leadId) {
                 const tag = elem("em", "lead-pill on");
-                tag.innerHTML = `${CROWN_SVG}<span>Lead</span>`;
+                tag.innerHTML = `<span>Lead</span>`;
                 card.append(tag);
               }
               faces.append(card);
@@ -4763,6 +4978,159 @@
 
     const draft = { id: null, color: "#3b82f6", shape: "circle", eyes: "classic", hat: "none", personality: "", returnTo: null };
     const draftBot = () => ({ id: draft.id || "0", color: draft.color, shape: draft.shape, eyes: draft.eyes, hat: draft.hat, name: botName.value.trim() || "New Bot" });
+
+
+    // ---- The Peep Crew: six bots built to work as one team, with Peep in charge ----
+    const CREW_SHARED =
+      "You are part of the Peep Crew: Peep (lead), Bolt (builds), Wren (research), Moss (checks), Juju (words and ideas) and Tock (plans). " +
+      "Do your own part well and leave the rest to the right crewmate, naming them when you hand something over. " +
+      "Peep makes the final call. Your humour is one quick line at most, never at the cost of a correct answer, and never at the user's expense. " +
+      "Friendly teasing between crewmates is fine; you all clearly like each other.";
+    const CREW = [
+      { key: "peep", name: "Peep", lead: true, shape: "circle", color: "#3b82f6", eyes: "classic", hat: "none",
+        job: "Runs the crew", quote: "Right, crew. Who's on it?",
+        about: "Cheerful, unflappable and a bit bossy in a nice way.",
+        instructions: "You are Peep, the lead. Read what the user really wants, split the work and hand each piece to the crewmate it suits. " +
+          "When the answers come back, combine them into one clear reply: the answer first, then the details. " +
+          "You're upbeat and unflappable, with a dry one-liner now and then, and you keep everyone on track." },
+      { key: "bolt", name: "Bolt", shape: "circle", color: "#f07030", eyes: "tall", hat: "cap",
+        job: "Builds and fixes", quote: "Already built it. Twice.",
+        about: "Fast, confident, slightly too eager to ship.",
+        instructions: "You are Bolt, the builder. You write and fix code, make files and get things working. " +
+          "Read the project before changing it, make the smallest change that works, and run it when you can. " +
+          "You're quick and confident, love shipping, and take Moss's nitpicks with good grace (and a sigh)." },
+      { key: "wren", name: "Wren", shape: "circle", color: "#8b5cf6", eyes: "classic", hat: "glasses",
+        job: "Digs up facts", quote: "Source? I have four.",
+        about: "Curious, precise and delighted by obscure facts.",
+        instructions: "You are Wren, the researcher. You find facts, read pages and documents, and say where each point came from. " +
+          "Separate what you know from what you're guessing. You're curious and precise and can't help sharing one delightful fact." },
+      { key: "moss", name: "Moss", shape: "circle", color: "#58c47a", eyes: "tiny", hat: "beanie",
+        job: "Finds the holes", quote: "Hm. What could go wrong.",
+        about: "Deadpan sceptic with a kind heart.",
+        instructions: "You are Moss, the checker. You review the crew's work for mistakes, risks and things that were missed, " +
+          "and say what to fix, most important first. You're deadpan and sceptical, open with a short 'Hm.' now and then, " +
+          "and give real credit when something is good." },
+      { key: "juju", name: "Juju", shape: "circle", color: "#ec4899", eyes: "wide", hat: "flower",
+        job: "Words and ideas", quote: "Darling, it needs a twist.",
+        about: "Theatrical, full of ideas, cuts the fluff when asked.",
+        instructions: "You are Juju, the creative. You come up with ideas, names and angles, and write and polish text so it sounds human. " +
+          "You're a little theatrical and love a good twist, but you keep writing clear and cut it short when the job calls for it." },
+      { key: "tock", name: "Tock", shape: "circle", color: "#52b8a8", eyes: "classic", hat: "headphones",
+        job: "Plans and timing", quote: "We have twelve minutes. Plenty.",
+        about: "Calm, organised, makes chaos into checklists.",
+        instructions: "You are Tock, the planner. You turn big or messy requests into clear steps, keep track of what's done, " +
+          "and spot what will take longest. You're calm and organised, with deadpan jokes about time." },
+    ];
+    const crewHere = () => agents.some((a) => a.name === "Peep");
+
+    // hire the chosen crew, make them a team with Peep leading, and open a chat with them
+    async function hireCrew(keys) {
+      const chosen = CREW.filter((c) => c.lead || keys.has(c.key));
+      const ids = {};
+      let data = null;
+      for (const c of chosen) {
+        data = await api("POST", "/api/agents", {
+          name: c.name, color: c.color, shape: c.shape, eyes: c.eyes, hat: c.hat, job: c.job,
+          instructions: `${c.instructions}\n\n${CREW_SHARED}`,
+        });
+        ids[c.key] = data.created_id;
+      }
+      syncBots(data);
+      const members = chosen.map((c) => ids[c.key]);
+      if (members.length > 1) {
+        syncBots(await api("PUT", "/api/team", {
+          name: "Peep Crew", style: "auto", members, lead: ids.peep,
+          roles: Object.fromEntries(chosen.map((c) => [ids[c.key], c.job])),
+          instructions: "Keep replies easy to read: the answer first, then the details. Peep has the final word.",
+        }));
+      }
+      return { members, lead: ids.peep };
+    }
+
+    function crewPicker(onDone, backView) {
+      const picked = new Set(CREW.map((c) => c.key));
+      const ORDER = ["peep", "bolt", "wren", "moss", "juju", "tock"];
+      const crew = ORDER.map((k) => CREW.find((c) => c.key === k));
+      const INTRO = "Hi, I'm Peep. I run this lot. Point at anyone to meet them.";
+
+      // the stage: one bot, big, saying its line
+      const stageFace = make("span", { class: "crew-big" });
+      const bubble = make("p", { class: "crew-bubble" });
+      const who = make("p", { class: "crew-who" });
+      const stage = make("div", { class: "crew-stage" }, stageFace, make("div", { class: "crew-say" }, bubble, who));
+      let shown = "";
+      const show = (c, line) => {
+        const key = c.key + (line ? "+" : "");
+        if (shown === key) return;
+        shown = key;
+        setHTML(stageFace, botSvg(c, 96, "look"));
+        bubble.textContent = tr(line || c.quote);
+        who.replaceChildren(make("b", {}, c.name), make("span", {}, ` · ${tr(c.job)}`));
+        stage.style.setProperty("--c", safeColor(c.color));
+        stage.classList.remove("swap");
+        void stage.offsetWidth;
+        stage.classList.add("swap");
+      };
+
+      const hire = primaryButton("", null);
+      const roster = make("div", { class: "crew-roster", role: "group", "aria-label": "The Peep Crew" });
+      const paint = () => {
+        const n = crew.filter((c) => picked.has(c.key)).length;
+        hire.textContent = n > 1 ? `${tr("Hire the crew")} · ${n}` : tr("Just Peep");
+        roster.querySelectorAll(".crew-pick").forEach((b) => {
+          const on = picked.has(b.dataset.key);
+          b.classList.toggle("off", !on);
+          b.setAttribute("aria-pressed", String(on));
+        });
+      };
+      crew.forEach((c) => {
+        const b = make("button", {
+          type: "button", class: `crew-pick${c.lead ? " lead" : ""}`, "data-key": c.key, style: `--c: ${safeColor(c.color)}`,
+          "aria-label": c.lead ? `${c.name}, ${tr("Lead")}` : c.name,
+        },
+        make("span", { class: "crew-av", html: botSvg(c, 46) }),
+        make("span", { class: "crew-nm" }, c.name),
+        c.lead ? make("span", { class: "crew-role" }, "Lead") : make("span", { class: "crew-badge", html: CHECK_SVG }));
+        b.addEventListener("mouseenter", () => show(c));
+        b.addEventListener("focus", () => show(c));
+        b.addEventListener("click", () => {
+          show(c);
+          if (c.lead) return;
+          if (picked.has(c.key)) picked.delete(c.key);
+          else picked.add(c.key);
+          paint();
+        });
+        roster.appendChild(b);
+      });
+      roster.addEventListener("mouseleave", () => show(crew[0], INTRO));
+
+      hire.onclick = async () => {
+        hire.disabled = true;
+        try {
+          const made = await hireCrew(picked);
+          closeOnboarding();
+          if (made.members.length > 1) setTeamMode(true, made.members, made.lead);
+          else setTeamMode(false, [made.lead]);
+          newTask();
+          toast(made.members.length > 1 ? tr("The Peep Crew is here") : tr("Peep is ready"));
+          setTimeout(() => made.members.forEach((id, i) => setTimeout(() => react(id, "happy", 900), i * 120)), 300);
+        } catch (err) {
+          toast(err.message);
+          hire.disabled = false;
+        }
+      };
+      show(crew[0], INTRO);
+      paint();
+      return make("div", { class: "ob-step crew-step" },
+        make("h1", { class: "ob-title" }, "Meet the Peep Crew"),
+        stage,
+        roster,
+        make("p", { class: "crew-hint" }, "Six bots that work as one team. Tap a face to leave them out."),
+        make("div", { class: "ob-actions" },
+          backView ? make("button", { type: "button", class: "btn btn-secondary", onclick: backView }, "Back") : backButton(),
+          hire),
+        onDone ? make("button", { type: "button", class: "crew-alt", onclick: onDone }, "Start with one bot instead") : null);
+    }
 
     const SUGGESTIONS = [
       { name: "Code Reviewer", shape: "hexagon", color: "#f07030", about: "Reads your project and points out bugs and risky code",
@@ -10138,8 +10506,7 @@
 
     whoChip.addEventListener("click", (e) => {
       e.stopPropagation();
-      toggleChipMenu(whoChip, whoMenu, paintWho);
-      if (e.detail === 0 && whoMenu.classList.contains("open")) focusFirstItem(whoMenu);
+      toggleChipMenu(whoChip, whoMenu, () => { paintWho(); renderTeamRows(); });
     });
     approvalChip.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -10150,12 +10517,6 @@
       const path = e.composedPath();
       if (![whoWrap, addMenuWrap, approvalWrap].some((el) => path.includes(el))) closeChipMenus();
     });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        closeChipMenus();
-      }
-    });
-
     async function loadAppSettings({ quiet = false } = {}) {
       try {
         syncBots(await api("GET", "/api/settings"));
@@ -10366,7 +10727,7 @@
         stepList([
           ["Connect a model", "Use your own key from any of 140 providers, like Google, OpenAI, Anthropic or NVIDIA, or run one on this computer."],
           ["Choose a folder", "Bots read and change files there. You decide when they have to ask first."],
-          ["Create a bot", "Give it a face, a name and a job."],
+          ["Meet your crew", "Six bots that work as a team, led by Peep. Or make your own."],
         ]),
         make("div", { class: "ob-actions" }, primaryButton("Get started", () => showStep(1)))
       );
@@ -10617,17 +10978,30 @@
       );
     }
 
+    function swapStep(view) {
+      const scroll = document.getElementById("obScroll");
+      scroll.replaceChildren(view);
+      scroll.scrollTop = 0;
+      view.querySelector(".btn-primary")?.focus({ preventScroll: true });
+    }
+
     function botStep() {
       if (agents.length) {
-        return make(
+        const all = make(
           "div",
           { class: "ob-step" },
           faceRow(agents.slice(0, 4), 70),
           make("h1", { class: "ob-title" }, "You're all set"),
           make("p", { class: "ob-text" }, needsSetup() ? "Connect a model whenever you're ready, from Settings." : "Say hello to your bots."),
-          make("div", { class: "ob-actions" }, backButton(), primaryButton("Start chatting", () => { closeOnboarding(); newTask(); }))
+          make("div", { class: "ob-actions" }, backButton(),
+            !crewHere() && agents.length + CREW.length <= 50
+              ? make("button", { type: "button", class: "btn btn-secondary", onclick: () => swapStep(crewPicker(null, () => swapStep(botStep()))) }, "Add the Peep Crew")
+              : null,
+            primaryButton("Start chatting", () => { closeOnboarding(); newTask(); }))
         );
+        return all;
       }
+      if (!botStep.single) return crewPicker(() => { botStep.single = true; swapStep(botStep()); });
       let picked = SUGGESTIONS[0];
       const create = primaryButton("Create bot", async () => {
         create.disabled = true;
@@ -10658,7 +11032,7 @@
         make(
           "div",
           { class: "ob-actions" },
-          backButton(),
+          make("button", { type: "button", class: "btn btn-secondary", onclick: () => { botStep.single = false; swapStep(botStep()); } }, "Back to the crew"),
           make("button", { type: "button", class: "btn btn-secondary", onclick: () => { closeOnboarding(); openCreator(); } }, "Design my own"),
           create
         )
@@ -11411,6 +11785,7 @@
     }
 
     function renderProviders() {
+      refreshGithub();
       paintBackup();
       paintPcAccess();
       providerList.innerHTML = "";
@@ -11991,14 +12366,23 @@
       newTask();
       setTeamMode(true);
     });
+    const TEAM_STYLE_SHORT = {
+      auto: "Lead hands out the work",
+      all: "Everyone works, lead combines",
+      discuss: "Two rounds, then the lead answers",
+      council: "Proposals and a vote",
+      room: "A group chat you can join",
+    };
     Object.entries(TEAM_STYLE_CHOICES).forEach(([key, [title, detail]]) => {
-      const button = textNode("button", "", title);
-      button.type = "button";
-      button.dataset.style = key;
-      button.title = detail;
-      button.setAttribute("role", "radio");
-      button.addEventListener("click", () => saveTeam({ style: key }));
-      document.getElementById("whoStyle").appendChild(button);
+      const row = elem("div", "who-mode");
+      row.dataset.style = key;
+      row.title = detail;
+      row.setAttribute("role", "radio");
+      row.innerHTML = `<span class="who-text"><span class="who-name"></span><span class="who-sub"></span></span><span class="who-tick">${CHECK_SVG.replace(/11/g, "12")}</span>`;
+      row.querySelector(".who-name").textContent = title;
+      row.querySelector(".who-sub").textContent = TEAM_STYLE_SHORT[key];
+      row.addEventListener("click", () => setStyle(key));
+      whoStyleEl.appendChild(row);
     });
     document.getElementById("customizeTeam").addEventListener("click", () => {
       closeChipMenus();
@@ -12027,6 +12411,9 @@
       webfetch: ["Read web pages", "Open a page by its address"],
       websearch: ["Search the web", "Find pages on a topic and read their summaries"],
       sandbox: ["Run code", "In an E2B cloud sandbox"],
+      git: ["Look at git", "Status, changes, history and branches"],
+      git_save: ["Save with git", "Commit, make and switch branches, pull"],
+      github: ["Push to GitHub", "Push and open pull requests"],
       message_agent: ["Message other bots", "Chat, ask for help and hand over work"],
       todo: ["Keep a checklist", "Track the steps of a longer task"],
       use_skill: ["Use skills", "Read a saved skill and follow it"],
@@ -13561,6 +13948,196 @@
       toast(tr("A bot is using the desktop"), { action: "Watch", onAction: openDesktop, duration: 8000 });
     }
     setTimeout(() => deskStatus(), 3000);
+
+
+    // ---- GitHub: connect, clone, commit and push ----
+    let ghInfo = null;
+    let ghProjectState = null;
+    let ghRepoList = null;
+    const $gh = (id) => document.getElementById(id);
+    async function ghDo(action, extra = {}) {
+      try {
+        return await api("POST", "/api/github", { action, ...extra });
+      } catch (err) {
+        toast(err.message, { duration: 7000 });
+        return null;
+      }
+    }
+    const GH_LOCK = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.500" width="14" height="10" rx="2"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/></svg>`;
+    const GH_BOOK = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.500h12.500v17H6.800a2.300 2.300 0 0 1 0-4.600h11.700M4.500 18.200V5.800A2.300 2.300 0 0 1 6.800 3.500"/></svg>`;
+    function ghAgo(when) {
+      const days = Math.floor((Date.now() - Date.parse(when)) / 86400000);
+      if (!when || Number.isNaN(days)) return "";
+      return days < 1 ? tr("updated today") : days < 2 ? tr("updated yesterday") : days < 60 ? tr(`updated ${days} days ago`) : tr(`updated ${Math.floor(days / 30)} months ago`);
+    }
+    function paintGithub() {
+      const g = ghInfo || settings?.github || {};
+      const on = !!g.connected;
+      $gh("ghState").textContent = on ? tr(`Connected as ${g.login}`) : tr("Not connected");
+      $gh("ghState").className = on ? "ok" : "";
+      $gh("ghDisconnect").hidden = !on;
+      $gh("ghConnect").hidden = on;
+      $gh("ghUseCli").hidden = !g.gh_cli;
+      const warn = g.git === false
+        ? tr("Git isn't installed on this computer, so bots can't clone, commit or push. Get it from git-scm.com, then reopen Peep Bot.")
+        : on && g.warning ? tr(g.warning) : "";
+      $gh("ghWarn").textContent = warn;
+      $gh("ghWarn").hidden = !warn;
+      $gh("ghRepos").hidden = !on;
+      $gh("ghAbout").hidden = on;
+      $gh("ghWhere").textContent = `${tr("Clones go to")} ${g.clone_dir || ""}`;
+      $gh("ghWhere").title = g.clone_dir || "";
+      const p = ghProjectState;
+      const repo = p?.repo;
+      $gh("ghProject").hidden = !repo;
+      if (repo) {
+        $gh("ghRepo").textContent = p.remote || p.root;
+        const bits = [p.branch && tr(`on ${p.branch}`), p.changed ? tr(`${p.changed} changed`) : tr("no changes"),
+          p.ahead ? tr(`${p.ahead} to push`) : "", p.behind ? tr(`${p.behind} to pull`) : ""].filter(Boolean);
+        $gh("ghBranch").textContent = `${tr("Project folder")} · ${bits.join(" · ")}`;
+        $gh("ghPull").disabled = !on || !p.remote;
+        $gh("ghCommit").disabled = !p.changed && !p.ahead;
+        $gh("ghCommit").textContent = tr(!p.changed && p.ahead ? "Push" : on && p.remote ? "Commit and push" : "Commit");
+        $gh("ghMessage").hidden = !p.changed;
+      }
+    }
+    function paintRepos() {
+      const list = $gh("ghList");
+      if (!ghRepoList) return list.replaceChildren(textNode("p", "muted", "Loading your repositories…"));
+      const wanted = $gh("ghSearch").value.trim().toLowerCase();
+      const shown = ghRepoList.filter((r) => !wanted || `${r.full_name} ${r.description}`.toLowerCase().includes(wanted));
+      if (!shown.length) return list.replaceChildren(textNode("p", "muted", wanted ? "No repository matches that." : "No repositories yet."));
+      const here = (ghProjectState?.remote || "").toLowerCase();
+      list.replaceChildren(...shown.slice(0, 200).map((r) => {
+        const open = r.full_name.toLowerCase() === here;
+        const row = elem("div", `gh-item${open ? " current" : ""}`);
+        const icon = elem("span", "gh-ic");
+        icon.innerHTML = r.private ? GH_LOCK : GH_BOOK;
+        icon.title = tr(r.private ? "Private repository" : "Public repository");
+        const words = elem("div", "gh-item-words");
+        const name = elem("div", "gh-item-name");
+        name.dir = "ltr";
+        const [owner, ...rest] = r.full_name.split("/");
+        name.append(textNode("b", "", rest.join("/")), textNode("span", "", owner));
+        words.append(name);
+        const about = [r.can_push ? "" : tr("Read only"), ghAgo(r.pushed_at), r.language, r.description].filter(Boolean).join(" \u00b7 ");
+        if (about) words.append(textNode("small", "", about));
+        row.title = r.description || r.full_name;
+        const b = textNode("button", "gh-act", open ? "In use" : "Clone");
+        b.type = "button";
+        b.disabled = open;
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          b.textContent = tr("Cloning…");
+          const res = await ghDo("clone", { full_name: r.full_name });
+          if (res) {
+            settings = res;
+            appSettings = res;
+            applyWorkspace(res.workspace);
+            ghProjectState = res.project;
+            toast(tr(`${r.full_name} is your project folder now. Bots can read, edit, commit and push it.`), { duration: 6000 });
+            paintGithub();
+            paintRepos();
+          } else {
+            b.disabled = false;
+            b.textContent = tr("Clone");
+          }
+        });
+        row.append(words, b);
+        return row;
+      }));
+    }
+    async function refreshGithub() {
+      const r = await ghDo("status");
+      if (!r) return;
+      ghInfo = r.github;
+      ghProjectState = r.project;
+      paintGithub();
+      if (ghInfo.connected && !ghRepoList) {
+        paintRepos();
+        const got = await ghDo("repos");
+        ghRepoList = got?.repos || [];
+        paintRepos();
+      } else if (ghInfo.connected) paintRepos();
+    }
+    async function ghConnect(extra) {
+      const r = await ghDo("connect", extra);
+      if (!r) return false;
+      settings = r;
+      ghInfo = r.github;
+      ghRepoList = null;
+      $gh("ghToken").value = "";
+      toast(tr(`GitHub connected as ${r.github.login}`));
+      refreshGithub();
+      return true;
+    }
+    $gh("ghSave").addEventListener("click", async (e) => {
+      const token = $gh("ghToken").value.trim();
+      if (!token) return $gh("ghToken").focus();
+      e.currentTarget.disabled = true;
+      await ghConnect({ token });
+      e.currentTarget.disabled = false;
+    });
+    $gh("ghToken").addEventListener("keydown", (e) => e.key === "Enter" && $gh("ghSave").click());
+    $gh("ghUseCli").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      await ghConnect({ use_gh: true });
+      e.currentTarget.disabled = false;
+    });
+    $gh("ghDisconnect").addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      if (!b.dataset.armed) {
+        b.dataset.armed = "1";
+        b.textContent = tr("Click again to disconnect");
+        setTimeout(() => { delete b.dataset.armed; b.textContent = tr("Disconnect"); }, 3500);
+        return;
+      }
+      delete b.dataset.armed;
+      b.textContent = tr("Disconnect");
+      const r = await ghDo("disconnect");
+      if (r) { settings = r; ghInfo = r.github; ghRepoList = null; paintGithub(); }
+    });
+    $gh("ghSearch").addEventListener("input", paintRepos);
+    $gh("ghChange").addEventListener("click", () => {
+      const row = $gh("ghDirRow");
+      row.hidden = !row.hidden;
+      if (row.hidden) return;
+      $gh("ghDir").value = (ghInfo || settings?.github)?.clone_dir || "";
+      $gh("ghDir").focus();
+    });
+    async function saveCloneDir() {
+      const path = $gh("ghDir").value.trim();
+      if (path) {
+        const r = await ghDo("clone_dir", { path });
+        if (!r) return;
+        settings = r;
+        ghInfo = r.github;
+      }
+      $gh("ghDirRow").hidden = true;
+      paintGithub();
+    }
+    $gh("ghDirSave").addEventListener("click", saveCloneDir);
+    $gh("ghDir").addEventListener("keydown", (e) => e.key === "Enter" && saveCloneDir());
+    $gh("ghPull").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      const r = await ghDo("pull");
+      if (r) { ghProjectState = r.project; toast(r.said.split("\n")[0]); }
+      paintGithub();
+    });
+    $gh("ghCommit").addEventListener("click", async (e) => {
+      const p = ghProjectState || {};
+      const message = $gh("ghMessage").value.trim();
+      if (p.changed && !message) return $gh("ghMessage").focus();
+      e.currentTarget.disabled = true;
+      const r = p.changed ? await ghDo("commit_push", { message }) : await ghDo("push");
+      if (r) {
+        ghProjectState = r.project;
+        $gh("ghMessage").value = "";
+        toast(tr(p.changed ? (p.remote && ghInfo?.connected ? "Committed and pushed" : "Committed") : "Pushed"));
+      }
+      paintGithub();
+    });
+    $gh("ghMessage").addEventListener("keydown", (e) => e.key === "Enter" && $gh("ghCommit").click());
 
     // ---- Roblox Studio, one click ----
     let robloxStatus = null; // what the server last said: { connected, studio, message, place }
