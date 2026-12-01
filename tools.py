@@ -201,6 +201,37 @@ TOOLS: list[dict] = [
         },
     },
     {
+        "name": "desktop",
+        "title": "Use the desktop",
+        "risky": True,
+        "description": (
+            "Use your own cloud computer: a Linux desktop (1024x768) with Firefox and other apps, that the user can "
+            "watch live. Every action returns a fresh screenshot, so look before you click. Actions: screenshot; "
+            "click / double_click / right_click at x,y; move to x,y; drag from x,y to to_x,to_y; type text; key "
+            "(like 'enter', 'tab', 'ctrl+l', 'ctrl+c'); scroll up/down (amount, optionally at x,y); open a URL or "
+            "file (target); launch an app (target, like 'firefox' or 'code'); wait seconds. To browse, open the URL. "
+            "Click the middle of what you want, then check the screenshot to see if it worked."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["screenshot", "click", "double_click", "right_click", "move", "drag",
+                                                      "type", "key", "scroll", "open", "launch", "wait"]},
+                "x": {"type": "integer", "description": "Pixels from the left (0-1023)."},
+                "y": {"type": "integer", "description": "Pixels from the top (0-767)."},
+                "to_x": {"type": "integer", "description": "For drag: where to drop, from the left."},
+                "to_y": {"type": "integer", "description": "For drag: where to drop, from the top."},
+                "text": {"type": "string", "description": "For type: the text to type."},
+                "keys": {"type": "string", "description": "For key: a key or combo, like 'enter' or 'ctrl+l'."},
+                "direction": {"type": "string", "enum": ["up", "down"], "description": "For scroll."},
+                "amount": {"type": "integer", "description": "For scroll: how far (1-20, default 3)."},
+                "target": {"type": "string", "description": "For open: a URL or file. For launch: the app's name."},
+                "seconds": {"type": "number", "description": "For wait: how long (up to 10)."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "webfetch",
         "title": "Fetch",
         "risky": False,

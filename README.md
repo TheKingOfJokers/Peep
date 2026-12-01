@@ -76,6 +76,9 @@ Every few hours a bot looks at what you've been working on and offers to pick so
 ### Morning brief (optional)
 The first time you open Peep Bot each day, a bot greets you with what ran while you were away, what's waiting on you, and what happened in Peepland.
 
+### A desktop of their own
+Give your bots a real computer: a Linux desktop with Firefox and other apps, running on [E2B](https://e2b.dev)'s cloud. Bots use it with the Desktop tool (open sites, click, type, read the screen) and see a fresh screenshot after every step. Open **Desktop** in the sidebar to watch live, or press **Take over** to use it with your own mouse. Add your E2B key in Settings → Tools. It shuts itself down after 30 minutes unused, and nothing runs on your PC.
+
 ### Ask-before rules
 For each kind of action (reading files, editing files, running commands, the web, connected apps, memory, messaging other bots) choose **Auto**, **Ask** or **Never**. Scheduled jobs can't ask, so anything set to Ask is skipped while you're away.
 
@@ -130,7 +133,8 @@ Start a made-up rumor about one of your bots and watch it change as it passes fr
 
 ```powershell
 pip install pyinstaller pywebview
-pyinstaller --onefile --windowed --name "Peep Bot" --icon peepbot.ico --add-data "index.html;." --add-data "catalog.json;." --hidden-import society app.py
+pip install e2b-desktop   # optional: the bots' cloud desktop
+pyinstaller --onefile --windowed --name "Peep Bot" --icon peepbot.ico --add-data "index.html;." --add-data "catalog.json;." --hidden-import society --hidden-import desktop --collect-all e2b --collect-all e2b_desktop app.py
 ```
 
 The exe lands in `dist/`. When packaged, your data lives in `%LOCALAPPDATA%\Peep Bot`.
@@ -143,6 +147,7 @@ The exe lands in `dist/`. When packaged, your data lives in `%LOCALAPPDATA%\Peep
 | `index.html` | The whole interface |
 | `society.py` | Peepland's state: offices, laws, unrest, gossip, memories, disasters, the town grid |
 | `tools.py`, `sandbox.py` | Tools the bots can use |
+| `desktop.py` | The bots' cloud desktop (E2B) |
 | `agents.py`, `mind.py`, `library.py` | Bots, memory and the skills library |
 | `scheduler.py` | Scheduled jobs |
 | `mcp_client.py` | MCP server support |

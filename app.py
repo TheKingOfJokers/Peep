@@ -47,6 +47,7 @@ from typing import Callable
 
 import agents
 import mcp_client
+import desktop
 import sandbox
 import scheduler
 import society
@@ -344,6 +345,7 @@ ASK_KINDS = {
     "look": "Read and search files",
     "change": "Create or edit files",
     "run": "Run commands and code",
+    "desktop": "Use the cloud desktop",
     "web": "Search and open web pages",
     "apps": "Use connected apps (MCP)",
     "memory": "Save skills and memories",
@@ -362,6 +364,8 @@ def tool_kind(name: str, spec: dict | None) -> str:
         return "change"
     if name in ("shell", "sandbox"):
         return "run"
+    if name == "desktop":
+        return "desktop"
     if name in ("webfetch", "websearch"):
         return "web"
     if name in agents.MIND_TOOLS:
@@ -517,6 +521,7 @@ def public_settings(settings: dict) -> dict:
             "configured": bool(settings["e2b_api_key"]),
             "key_hint": key_hint(settings["e2b_api_key"]),
             "installed": sandbox.installed(),
+            "desktop": desktop.installed(),
             "exe": FROZEN,
             "package": sandbox.PACKAGE,
         },
@@ -637,6 +642,8 @@ def enabled_tool_specs(settings: dict, body: dict, missing: list | None = None) 
         disabled.update({"webfetch", "websearch"})
     if not (settings["e2b_api_key"] and sandbox.installed()):
         disabled.add("sandbox")  # don't offer a tool that cannot work yet
+    if not (settings["e2b_api_key"] and desktop.installed()):
+        disabled.add("desktop")
     chosen = [t for t in tools.TOOLS if t["name"] not in disabled]
     if any(s.get("enabled", True) for s in settings["mcp_servers"]):
         outside, absent = MCP.specs(settings["mcp_servers"], settings["workspace"], wait=MCP_WAIT)
@@ -671,6 +678,18 @@ def run_agent_tool(name: str, args: dict, workspace, cancelled, on_output=None) 
             return True, tools._websearch(workspace, args, key), []
         except tools.ToolError as e:
             return False, str(e), []
+    if name == "desktop":
+        with _settings_lock:
+            api_key = load_settings()["e2b_api_key"]
+        ok, output, shot = desktop.act(api_key, args)
+        images: list[str] = []
+        if shot:
+            kind = "png" if shot.startswith("png:") else "jpeg"
+            try:
+                images.append(save_image(f"data:image/{kind};base64,{shot.removeprefix('png:')}"))
+            except (ValueError, OSError):
+                output += "\n(The screenshot couldn't be saved.)"
+        return ok, output, images
     if name != "sandbox":
         if name == "shell":
             ok, output = tools.run_tool(name, args, workspace, on_output, cancelled)
@@ -2014,6 +2033,7 @@ class AgentRun:
         self.hub = hub  # lets the agent message its colleagues
         self.chain = chain  # who is waiting on whom, ending with this agent
         self._step_texts: list[str] = []
+        self._shot: dict | None = None  # the desktop's latest screenshot, for the model to see
 
     def full_text(self) -> str:
         return "\n\n".join(self._step_texts).strip()
@@ -2084,6 +2104,10 @@ class AgentRun:
                 raise Cancelled()
             live.flush()
         self.emit(tool_result_event("tool_result", call_id, ok, output, images, time.monotonic() - started))
+        if name == "desktop" and images:
+            found = read_image(images[0])
+            if found:
+                self._shot = {"media_type": found[0], "data": base64.b64encode(found[1]).decode()}
         return ok, output
 
     def _checklist(self, args: dict) -> tuple[bool, str]:
@@ -2167,6 +2191,13 @@ class AgentRun:
                 call_id = call.get("id") or uuid.uuid4().hex[:12]
                 _, output = self._execute(call_id, fn.get("name", ""), args)
                 msgs.append({"role": "tool", "tool_call_id": call_id, "content": output})
+            if self._shot:
+                for old in msgs:
+                    if old.get("content") == "The desktop right now:" and "images" in old:
+                        old.pop("images")
+                        old["content"] = "(An older screenshot of the desktop was here.)"
+                msgs.append({"role": "user", "content": "The desktop right now:", "images": [self._shot]})
+                self._shot = None
 
         stop_msg = f"(Stopped after {MAX_STEPS} steps.)"
         self._step_texts.append(stop_msg)
@@ -2209,6 +2240,14 @@ class AgentRun:
             for b in uses:
                 ok, output = self._execute(b["id"], b.get("name", ""), b.get("input") or {})
                 results.append({"type": "tool_result", "tool_use_id": b["id"], "content": output, "is_error": not ok})
+            if self._shot:
+                for old in msgs:
+                    if isinstance(old.get("content"), list):
+                        old["content"] = [{"type": "text", "text": "(An older screenshot of the desktop was here.)"}
+                                          if c.get("type") == "image" else c for c in old["content"]]
+                results.append({"type": "image", "source": {"type": "base64", **self._shot}})
+                results.append({"type": "text", "text": "The desktop right now."})
+                self._shot = None
             msgs.append({"role": "user", "content": results})
 
         stop_msg = f"(Stopped after {MAX_STEPS} steps.)"
@@ -5270,6 +5309,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/room/chat": self._room_chat,
             "/api/room/files": self._save_room_files,
             "/api/roblox": self._roblox,
+            "/api/desktop": self._desktop,
             "/api/society/run": self._society_run,
             "/api/initiative": self._initiative,
             "/api/brief": self._brief,
@@ -6274,6 +6314,26 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         finally:
             stream.close()
+
+    def _desktop(self, body: dict) -> None:
+        """The bots' cloud desktop: start it, stop it, or look at it."""
+        action = body.get("action") or "status"
+        with _settings_lock:
+            key = load_settings()["e2b_api_key"]
+        try:
+            if action == "start":
+                return self._send_json(desktop.start(key, "user"))
+            if action == "stop":
+                return self._send_json(desktop.stop())
+            if action == "screenshot":
+                ok, said, shot = desktop.act(key, {"action": "screenshot"}, "user")
+                if not ok:
+                    return self._error(said)
+                kind = "png" if shot.startswith("png:") else "jpeg"
+                return self._send_json({**desktop.status(), "shot": f"data:image/{kind};base64,{shot.removeprefix('png:')}"})
+        except RuntimeError as e:
+            return self._error(str(e))
+        self._send_json({**desktop.status(), "configured": bool(key)})
 
     def _roblox(self, body: dict) -> None:
         """Roblox Studio: connect, check, install the plugin, or push a room's scripts in."""

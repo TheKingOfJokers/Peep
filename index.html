@@ -2067,6 +2067,22 @@
     .roblox-steps .link-btn { margin: 0; }
     .studio-results { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
     .studio-results .bad { color: var(--danger); } .studio-results .good { color: var(--ok); }
+
+    .desktop-on { padding: 1px 7px; border-radius: 7px; background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); font-size: 11px; font-weight: 700; }
+    .desktop-on[hidden] { display: none; }
+    .desk-pop { width: 100%; max-width: 1120px; height: min(860px, 100%); display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border: 1px solid var(--line-2); border-radius: 22px; box-shadow: var(--pop); }
+    .desk-pop .room-btn.primary { background: var(--ink); color: var(--bg); }
+    .desk-state { font-size: 12.5px; color: var(--muted); }
+    .desk-state.ok { color: var(--ok); }
+    .desk-mode button { height: 28px; }
+    .desk-mode[hidden] { display: none; }
+    .desk-body { flex: 1; min-height: 0; padding: 0 14px 14px; display: flex; }
+    .desk-screen { position: relative; flex: 1; display: grid; place-items: center; border-radius: 14px; background: var(--card); border: 1px solid var(--line); overflow: hidden; }
+    .desk-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+    .desk-screen.watch::after { content: ""; position: absolute; inset: 0; }
+    .desk-empty { max-width: 460px; display: flex; flex-direction: column; gap: 10px; padding: 24px; text-align: center; font-size: 13.5px; line-height: 1.5; }
+    .desk-empty b { font-size: 16px; }
+    .desk-empty .room-btn { align-self: center; }
   </style>
 </head>
 <body class="booting loading">
@@ -2103,6 +2119,11 @@
         <span class="mentions-at town-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg></span>
         <span class="mentions-label">Peepland</span>
         <span class="mentions-badge" id="townBadge"></span>
+      </button>
+      <button type="button" class="mentions-row town-row" id="desktopRow">
+        <span class="mentions-at town-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6z"/></svg></span>
+        <span class="mentions-label">Desktop</span>
+        <span class="desktop-on" id="desktopOn" hidden>On</span>
       </button>
       <button type="button" class="mentions-row" id="mentionsRow" hidden>
         <span class="mentions-at" aria-hidden="true">@</span>
@@ -2456,6 +2477,30 @@
       <b class="brief-pop-title" id="briefPopTitle">Good morning</b>
       <div class="brief-text" id="briefPopText"></div>
       <div class="brief-pop-actions"><button type="button" class="room-btn" id="briefPopTown">Open Peepland</button><button type="button" class="room-btn primary" id="briefPopOk">Got it</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="desktopModal" aria-hidden="true">
+    <div class="desk-pop" role="dialog" aria-modal="true" aria-labelledby="deskTitle">
+      <header class="files-head">
+        <b id="deskTitle">Desktop</b>
+        <span class="desk-state" id="deskState"></span>
+        <span class="files-space"></span>
+        <div class="rule-seg desk-mode" id="deskMode" hidden><button type="button" data-mode="watch" class="active">Watch</button><button type="button" data-mode="drive">Take over</button></div>
+        <button type="button" class="room-btn primary" id="deskStart">Start</button>
+        <button type="button" class="room-btn" id="deskStop" hidden>Shut down</button>
+        <button type="button" class="ghost-btn" id="deskClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.400 4 12 9.600 17.600 4 20 6.400 14.400 12 20 17.600 17.600 20 12 14.400 6.400 20 4 17.600 9.600 12 4 6.400z"/></svg></button>
+      </header>
+      <div class="desk-body">
+        <div class="desk-screen" id="deskScreen">
+          <div class="desk-empty" id="deskEmpty">
+            <b>Your bots' own computer</b>
+            <span>A Linux desktop with Firefox and other apps, running on E2B's cloud. Bots use it with the Desktop tool: they open sites, click, type and read the screen while you watch here. Nothing runs on this PC.</span>
+            <span class="muted">It starts when you press Start or when a bot needs it, and shuts itself down after 30 minutes unused. Each minute it runs uses your E2B credits.</span>
+            <button type="button" class="room-btn" id="deskKey" hidden>Add your E2B key</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -3083,6 +3128,8 @@
       "Roblox Studio": "روبلوكس ستوديو", "Connect": "اتصل", "Reconnect": "أعد الاتصال", "Not connected": "غير متصل",
       "Connected to Studio": "متصل بالاستوديو", "Running, waiting for Studio": "يعمل، بانتظار الاستوديو", "Install plugin": "ثبّت الإضافة",
       "Check again": "تحقق مجددًا", "Send to Studio": "أرسل إلى الاستوديو", "Set up": "إعداد",
+      "Desktop": "سطح المكتب", "Start": "شغّل", "Shut down": "أوقف التشغيل", "Watch": "شاهد", "Take over": "تحكّم",
+      "Add your E2B key": "أضف مفتاح E2B", "A bot is using the desktop": "بوت يستخدم سطح المكتب", "Off": "متوقف", "Running": "يعمل",
       "Room files": "ملفات الغرفة", "Show changes": "اعرض التغييرات", "Show file": "اعرض الملف", "Save all to project": "احفظ الكل في المشروع",
       "Save to project": "احفظ في المشروع", "Open": "افتح", "Open the file": "افتح الملف", "new": "جديد",
       "Town jobs": "أعمال البلدة", "Post job": "انشر عملًا", "Work on it": "اعمل عليه", "Remove": "أزل",
@@ -9098,6 +9145,7 @@
               if (ev.text) m.parts.push({ type: "text", text: ev.text });
             } else if (ev.type === "tool") {
               m.parts.push({ type: "tool", id: ev.id, name: ev.name, title: ev.title, args: ev.args, status: "running" });
+              if (ev.name === "desktop") botUsedDesktop();
             } else if (["approval", "tool_result", "tool_output"].includes(ev.type)) {
               updateTool(findTool(ev.id), ev.type, ev);
             } else if (ev.type === "reasoning_delta") {
@@ -12031,10 +12079,16 @@
       );
       document.getElementById("e2bInstall").hidden = box.installed;
       // the packaged .exe can't have packages added to it, so say so instead of asking
-      const leftOut = box.exe && !box.installed;
+      const leftOut = box.exe && !box.installed && !box.desktop;
       document.getElementById("e2bForm").hidden = leftOut;
       if (leftOut) {
         setText(document.getElementById("e2bStatus"), "Not included in the .exe version of Peep Bot.");
+        document.getElementById("e2bInstall").hidden = true;
+      } else if (box.exe && !box.installed) {
+        // the .exe has the cloud desktop, not the code sandbox: the key is for the desktop
+        setText(document.getElementById("e2bStatus"), box.configured
+          ? "Key saved. Your bots have a cloud desktop (open Desktop in the sidebar)."
+          : "Paste your E2B key to give your bots a cloud desktop.");
         document.getElementById("e2bInstall").hidden = true;
       }
       const holder = document.getElementById("e2bCommand");
@@ -13414,6 +13468,99 @@
     const GOOD_SVG = actionIcon('<path d="M7 11v9H4v-9zM7 11l4-7c1.700 0 2.600 1.300 2.200 2.900L12.600 10H18a2 2 0 0 1 2 2.300l-1.200 6A2 2 0 0 1 16.800 20H7"/>');
 
 
+
+
+    // ---- The bots' cloud desktop ----
+    const deskModal = document.getElementById("desktopModal");
+    let deskInfo = null;
+    let deskMode = "watch";
+    let deskFrameSrc = "";
+    let deskTimer = 0;
+    async function deskStatus(action = "status") {
+      try {
+        deskInfo = await api("POST", "/api/desktop", { action });
+      } catch (err) {
+        toast(err.message);
+        if (deskInfo) deskInfo.running = false;
+      }
+      paintDesk();
+      return deskInfo;
+    }
+    function paintDesk() {
+      const d = deskInfo || {};
+      document.getElementById("desktopOn").hidden = !d.running;
+      if (!deskModal.classList.contains("open")) return;
+      const state = document.getElementById("deskState");
+      state.className = `desk-state ${d.running ? "ok" : ""}`;
+      const by = d.by && d.by !== "user" ? agentById(d.by) : MISSING_BOT;
+      state.textContent = d.running ? tr(by !== MISSING_BOT ? `Running, ${getName(by)} used it last` : "Running") : d.error ? tr("Couldn't start") : tr("Off");
+      document.getElementById("deskStart").hidden = !!d.running;
+      document.getElementById("deskStop").hidden = !d.running;
+      document.getElementById("deskMode").hidden = !d.running;
+      document.getElementById("deskKey").hidden = d.configured !== false;
+      document.getElementById("deskStart").disabled = d.configured === false;
+      const screen = document.getElementById("deskScreen");
+      const src = d.running ? (deskMode === "drive" ? d.url : d.view_url) : "";
+      screen.classList.toggle("watch", deskMode === "watch");
+      document.getElementById("deskEmpty").hidden = !!src;
+      if (src !== deskFrameSrc) {
+        deskFrameSrc = src;
+        screen.querySelector("iframe")?.remove();
+        if (src) {
+          const frame = document.createElement("iframe");
+          frame.src = src;
+          frame.title = tr("The bots' desktop");
+          frame.allow = "clipboard-read; clipboard-write";
+          screen.prepend(frame);
+        }
+      }
+      document.querySelectorAll("#deskMode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === deskMode));
+    }
+    async function openDesktop() {
+      deskModal.classList.add("open");
+      deskModal.setAttribute("aria-hidden", "false");
+      paintDesk();
+      await deskStatus();
+      clearInterval(deskTimer);
+      deskTimer = setInterval(() => deskModal.classList.contains("open") && deskStatus(), 15000);
+    }
+    function closeDesktop() {
+      deskModal.classList.remove("open");
+      deskModal.setAttribute("aria-hidden", "true");
+      clearInterval(deskTimer);
+      // stop streaming while nobody's looking; the desktop itself keeps running
+      document.querySelector("#deskScreen iframe")?.remove();
+      deskFrameSrc = "";
+    }
+    document.getElementById("desktopRow").addEventListener("click", openDesktop);
+    document.getElementById("deskClose").addEventListener("click", closeDesktop);
+    deskModal.addEventListener("mousedown", (e) => e.target === deskModal && closeDesktop());
+    document.addEventListener("keydown", (e) => e.key === "Escape" && deskModal.classList.contains("open") && closeDesktop());
+    document.getElementById("deskStart").addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      document.getElementById("deskState").textContent = tr("Starting, about 10 seconds...");
+      await deskStatus("start");
+      b.disabled = false;
+    });
+    document.getElementById("deskStop").addEventListener("click", () => deskStatus("stop"));
+    document.getElementById("deskKey").addEventListener("click", () => {
+      closeDesktop();
+      openSettings("tools");
+    });
+    document.querySelectorAll("#deskMode button").forEach((b) => b.addEventListener("click", () => {
+      deskMode = b.dataset.mode;
+      paintDesk();
+    }));
+    // when a bot reaches for the desktop, offer to watch
+    let deskNudged = 0;
+    function botUsedDesktop() {
+      document.getElementById("desktopOn").hidden = false;
+      if (deskModal.classList.contains("open") || Date.now() - deskNudged < 120000) return;
+      deskNudged = Date.now();
+      toast(tr("A bot is using the desktop"), { action: "Watch", onAction: openDesktop, duration: 8000 });
+    }
+    setTimeout(() => deskStatus(), 3000);
 
     // ---- Roblox Studio, one click ----
     let robloxStatus = null; // what the server last said: { connected, studio, message, place }
