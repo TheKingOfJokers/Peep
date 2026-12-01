@@ -30,6 +30,7 @@ import re
 import select
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -539,6 +540,67 @@ atexit.register(MCP.close)
 
 def shared_library(settings: dict) -> Library:
     return Library(SKILLS_DIR, settings.get("skills_off"))
+
+
+# ---- Roblox Studio through Roblox MCP Pro ----
+ROBLOX_NAME = "Roblox Studio"
+
+
+def roblox_launch() -> tuple[str, list[str]] | None:
+    """How to start Roblox MCP Pro here: the installed copy, or npx as a fallback."""
+    for base in (os.environ.get("APPDATA"), str(Path.home() / "AppData" / "Roaming")):
+        script = Path(base or "") / "npm" / "node_modules" / "roblox-mcp-pro" / "dist" / "index.js"
+        if base and script.is_file() and shutil.which("node"):
+            return shutil.which("node"), [str(script)]
+    if shutil.which("npx"):
+        return shutil.which("npx"), ["-y", "roblox-mcp-pro@latest"]
+    return None
+
+
+def roblox_server(settings: dict) -> dict | None:
+    """The Roblox Studio connection, if there is one."""
+    for server in settings.get("mcp_servers") or []:
+        target = " ".join([server.get("name", ""), server.get("command", ""), *server.get("args", [])]).lower()
+        if "roblox" in target:
+            return server
+    return None
+
+
+def roblox_call(server: dict, tool: str, args: dict, timeout: float = 25.0) -> tuple[bool, dict | str]:
+    """Call one Roblox MCP Pro tool directly. Returns (ok, parsed JSON or text)."""
+    MCP.specs([server], None, wait=timeout)  # starts it if needed and waits until it's ready
+    ok, out, _ = MCP.call({"server": server["id"], "remote": tool, "free": set()}, args)
+    try:
+        data = json.loads(out)
+    except (TypeError, ValueError):
+        found = re.search(r"\{.*\}", out or "", re.S)
+        try:
+            data = json.loads(found.group(0)) if found else out
+        except ValueError:
+            data = out
+    if isinstance(data, dict) and data.get("ok") is False:
+        ok = False
+    return ok, data
+
+
+def studio_target(path: str) -> dict | None:
+    """Where a room file goes in Studio, Rojo-style: *.server.luau -> Script, *.client.luau -> LocalScript."""
+    name = path.replace("\\", "/").split("/")[-1]
+    low = name.lower()
+    if not low.endswith((".lua", ".luau")):
+        return None
+    parts = [x.lower() for x in path.replace("\\", "/").split("/")[:-1]]
+    stem = re.sub(r"\.(server|client)?\.?(luau|lua)$", "", name, flags=re.I) or "Script"
+    stem = re.sub(r"\.(server|client)$", "", stem, flags=re.I)
+    if ".server." in low or any(x in ("server", "serverscriptservice") for x in parts):
+        kind, parent = "Script", "ServerScriptService"
+    elif ".client." in low or any(x in ("client", "starterplayerscripts", "starterplayer") for x in parts):
+        kind, parent = "LocalScript", "StarterPlayer.StarterPlayerScripts"
+    else:
+        kind, parent = "ModuleScript", "ReplicatedStorage"
+    if any(x in ("startergui",) for x in parts):
+        parent = "StarterGui"
+    return {"class_name": kind, "parent": parent, "name": stem[:60], "path": f"{parent}.{stem[:60]}"}
 
 
 def public_connections(settings: dict) -> list[dict]:
@@ -5207,6 +5269,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/team/chat": self._team_chat,
             "/api/room/chat": self._room_chat,
             "/api/room/files": self._save_room_files,
+            "/api/roblox": self._roblox,
             "/api/society/run": self._society_run,
             "/api/initiative": self._initiative,
             "/api/brief": self._brief,
@@ -6211,6 +6274,94 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         finally:
             stream.close()
+
+    def _roblox(self, body: dict) -> None:
+        """Roblox Studio: connect, check, install the plugin, or push a room's scripts in."""
+        action = body.get("action") or "status"
+        with _settings_lock:
+            settings = load_settings()
+        server = roblox_server(settings)
+        if action == "connect":
+            launch = roblox_launch()
+            if not launch:
+                return self._error("Roblox MCP Pro isn't installed and Node.js wasn't found. Install Node.js, then run: "
+                                   "npm install -g roblox-mcp-pro")
+            command, args = launch
+            fresh = mcp_client._server(ROBLOX_NAME, command, args)
+            with _settings_lock:
+                settings = load_settings()
+                old = roblox_server(settings)
+                if old:
+                    fresh["id"], fresh["enabled"] = old["id"], True
+                    fresh["trusted"] = bool(old.get("trusted"))
+                kept = [x for x in settings["mcp_servers"] if not old or x["id"] != old["id"]]
+                settings["mcp_servers"] = kept + [fresh]
+                save_settings(settings)
+            MCP.drop(fresh["id"])
+            server = fresh
+            action = "status"
+        if not server and action == "push":
+            return self._error("Roblox Studio isn't connected yet.")
+        if not server:
+            return self._send_json({"connected": False, "studio": False, "installed": bool(roblox_launch()),
+                                    "message": "Not connected yet."})
+        if action == "install_plugin":
+            launch = roblox_launch()
+            if not launch:
+                return self._error("Roblox MCP Pro wasn't found.")
+            try:
+                done = subprocess.run([launch[0], *launch[1], "install-plugin"], capture_output=True, text=True,
+                                      timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except (OSError, subprocess.TimeoutExpired) as e:
+                return self._error(f"Couldn't install the plugin: {e}")
+            said = (done.stdout or done.stderr or "").strip()[-600:]
+            if done.returncode != 0:
+                return self._error(f"The plugin install failed: {said or done.returncode}")
+            return self._send_json({"installed": True, "message": said or "Plugin installed. Restart Roblox Studio."})
+        if action == "status":
+            ok, info = roblox_call(server, "system_info", {})
+            state = MCP.state(server["id"])
+            if state["status"] != "ready":
+                return self._send_json({"connected": False, "studio": False, "id": server["id"],
+                                        "message": state.get("error") or "Roblox MCP Pro didn't start."})
+            bridge = info.get("bridge", {}) if isinstance(info, dict) else {}
+            studio = bool(bridge.get("pluginConnected")) if bridge else bool(ok and "pluginconnected\": true" in json.dumps(info).lower())
+            place = ""
+            if isinstance(info, dict):
+                place = str(info.get("placeName") or (info.get("studio") or {}).get("placeName") or bridge.get("placeName") or "")
+            return self._send_json({
+                "connected": True, "studio": studio, "id": server["id"], "tools": len(state["tools"]), "place": place,
+                "message": ("Studio is connected" + (f": {place}" if place else ".")) if studio else
+                           "Roblox MCP Pro is running, but Studio isn't connected. Open Studio and click the MCP button "
+                           "on the Plugins toolbar (install the plugin first if you don't see it).",
+            })
+        if action == "push":
+            files = body.get("files") if isinstance(body.get("files"), dict) else {}
+            results = []
+            for path, source in list(files.items())[:ROOM_FILE_LIMIT]:
+                target = studio_target(str(path))
+                if not target or not isinstance(source, str):
+                    results.append({"file": path, "ok": False, "skipped": True, "note": "not a Luau script"})
+                    continue
+                there, _ = roblox_call(server, "manage_scripts", {"action": "get_source", "path": target["path"],
+                                                                  "start_line": 1, "end_line": 1})
+                if there:
+                    ok, out = roblox_call(server, "manage_scripts", {"action": "set_source", "path": target["path"],
+                                                                     "source": source})
+                    verb = "updated"
+                else:
+                    ok, out = roblox_call(server, "manage_scripts", {"action": "create", "parent": target["parent"],
+                                                                     "name": target["name"], "class_name": target["class_name"],
+                                                                     "source": source})
+                    verb = "created"
+                note = "" if ok else (out.get("error") if isinstance(out, dict) else str(out))[:300]
+                results.append({"file": path, "ok": ok, "where": target["path"], "kind": target["class_name"],
+                                "did": verb if ok else "", "note": note})
+            if results and not any(r["ok"] for r in results) and not all(r.get("skipped") for r in results):
+                first = next((r["note"] for r in results if r["note"]), "")
+                return self._error("Nothing reached Studio. " + (first or "Is Studio open with the MCP plugin on?"))
+            return self._send_json({"results": results})
+        return self._error("Unknown action.")
 
     def _save_room_files(self, body: dict) -> None:
         """Write a room's shared files into the chat's project folder (the user pressed Save)."""
