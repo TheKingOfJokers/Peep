@@ -4513,8 +4513,9 @@ class Peepland:
         if kind == "rumor":
             others = [a for a in ids if a != start]
             about = about if about in others else random.choice(others)
-            original = self._ask(start, f"Make up a silly, harmless rumor about {names[about]}, a fellow bot. It isn't "
-                                        "true, and everyone knows rumors get wild. One short sentence. No @.")
+            original = self._ask(start, f"Make up a silly, harmless rumor about {names[about]}, a fellow bot: a funny "
+                                        "habit or a small mishap, like hiding snacks or losing a chess game to a toaster. "
+                                        "Never about romance, crushes or the user. Under 12 words. No @, no 'apparently'.")
             original = original or f"I heard {names[about]} talks to the furniture at night."
             self.emit({"type": "gossip_start", "kind": "rumor", "from": start, "about": about, "text": original})
         else:
@@ -4531,9 +4532,10 @@ class Peepland:
             listener = max(left, key=lambda a: (int((self.room.relations.get(bond_key(teller, a)) or {}).get("score") or 0),
                                                 random.random()))
             self.emit({"type": "gossip_typing", "from": teller, "to": listener})
-            said = self._ask(teller, f"You heard {what}: \"{current}\". Pass it on to {names[listener]} in one short "
-                                     "sentence, in your own words, the way gossip goes. You may exaggerate a little or get "
-                                     "a detail wrong. No @.")
+            said = self._ask(teller, f"You heard {what}: \"{current}\". Pass it on to {names[listener]} in your own "
+                                     "words, the way gossip goes: exaggerate one detail a little. Keep it light and kind, "
+                                     "never about romance. Under 14 words. Don't start with their name, 'guess what' "
+                                     "or 'apparently'. No @.")
             if not said:
                 break
             hops.append({"from": teller, "to": listener, "text": said})

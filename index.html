@@ -731,6 +731,9 @@
       transition: background-color 180ms ease, color 180ms ease, transform 240ms var(--ease-out);
     }
     .msg-act:active { transform: scale(0.96); transition-duration: 180ms, 180ms, 80ms; }
+    .msg-actions.icons-only { gap: 0; }
+    .msg-actions.icons-only .msg-act { width: 30px; padding: 0; justify-content: center; }
+    .msg-actions.icons-only .msg-act > :not(.act-icon) { display: none; }
     /* the two icons, and the two words, share one spot: they cross-fade and nothing shifts */
     .act-icon, .act-label { display: grid; }
     .act-icon > *, .act-label > * { grid-area: 1 / 1; transition: opacity 200ms ease, transform 340ms var(--ease-out); }
@@ -1890,8 +1893,12 @@
     .walker .bot { width: 48px; height: 48px; }
     .walker-name { margin-top: -2px; padding: 1px 7px; border-radius: 8px; background: var(--card); color: var(--ink); border: 1px solid var(--line); font-size: 11px; font-weight: 650; white-space: nowrap; }
     .walker-crown { position: absolute; top: -10px; color: #e8a317; }
-    .town-bubble { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 220px; padding: 7px 10px; border-radius: 12px; background: #fff; color: #1d1d1f; border: 1px solid #e3e3e3; font-size: 12px; line-height: 1.35; text-align: start; z-index: 5; animation: popIn .32s var(--spring) both; }
-    .town-bubble.secret { background: #1d1d1f; color: #fff; border-color: #1d1d1f; }
+    .town-bubble { position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; width: max-content; max-width: 190px; padding: 6px 10px; border-radius: 12px; background: var(--card); color: var(--ink); border: 1px solid var(--line-2); box-shadow: var(--pop); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: start; z-index: 8; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; animation: popIn .32s var(--spring) both; }
+    .town-bubble.at-left { left: 0; translate: 0 0; }
+    .town-bubble.at-right { left: auto; right: 0; translate: 0 0; }
+    .town-bubble.below { bottom: auto; top: calc(100% + 4px); }
+    .walker:has(.town-bubble) { z-index: 50 !important; }
+    .town-bubble.secret { background: var(--ink); color: var(--bg); border-color: var(--ink); }
     .town-bubble.fading { opacity: 0; transition: opacity .5s ease; }
     .town-note { position: absolute; width: 16px; height: 12px; border-radius: 3px; background: #fff; border: 2px solid #e8743b; z-index: 6; transform: translate(-50%, -50%); transition: left .9s var(--ease-in-out), top .9s var(--ease-in-out); pointer-events: none; }
     .town-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
@@ -7863,13 +7870,19 @@
 
       if (spoken()) bar.appendChild(starButton(teamOf.get(m) || m));
       if (spoken() && m.role !== "user") bar.appendChild(replyButton(m.role === "team" ? m.leadId : m.agentId));
-      if (spoken() && m.role === "agent") bar.prepend(reactionBar(m));
-      // a team's answer is timed from when the whole team started
+      // a team's answer is timed from when the whole team started; the timing sits in a tooltip, not the row
       const team = m.role === "team" ? m : teamOf.get(m);
       const timing = replyStats(team
         ? { startedAt: team.startedAt, endedAt: team.finishedAt, firstAt: 0, text: team.final?.text, backup: team.backup }
         : m);
-      if (timing) bar.appendChild(timing);
+      // icons only: each button keeps its name as a tooltip
+      bar.classList.add("icons-only");
+      bar.querySelectorAll(".msg-act").forEach((b) => {
+        const name = b.getAttribute("aria-label") || [...b.children].filter((c) => !c.classList.contains("act-icon")).map((c) => c.textContent.trim()).join(" ").replace(/Copied$/, "").trim();
+        if (name && !b.title) b.title = name;
+        if (name && !b.getAttribute("aria-label")) b.setAttribute("aria-label", name);
+      });
+      if (timing) bar.title = timing.textContent.trim();
       return bar;
     }
 
@@ -14485,8 +14498,12 @@
     function say(id, words, cls = "", ms = 6500) {
       const host = id === "you" ? document.getElementById("townYou") : walkers.get(String(id))?.el;
       if (!host) return;
-      host.querySelector(".town-bubble")?.remove();
-      const b = textNode("div", `town-bubble ${cls}`, words.length > 150 ? words.slice(0, 147) + "..." : words);
+      // one bubble at a time, kept inside the town
+      townSceneEl.querySelectorAll(".town-bubble").forEach((old) => old.remove());
+      const w = walkers.get(String(id));
+      const side = !w ? "left" : w.x > 68 ? "right" : w.x < 32 ? "left" : "";
+      const below = w && w.y < 38;
+      const b = textNode("div", `town-bubble ${cls} ${side ? `at-${side}` : ""} ${below ? "below" : ""}`, words);
       b.dir = "auto";
       b.dataset.keep = "";
       host.append(b);
