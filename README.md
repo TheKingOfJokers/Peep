@@ -111,6 +111,10 @@ Say what "done" looks like and let the bot work on its own.
 /goal every test passes and the lint step is clean
 ```
 
+<p align="center">
+  <img src="docs/goal.svg" alt="A /goal loop: two turns judged not yet, then a third judged met, with a GOAL MET stamp" width="860">
+</p>
+
 After each turn a separate judge reads the chat and answers **met**, **not yet** or **impossible**. If it's not yet, the bot gets told what's still missing and keeps going. The judge is strict: "done" without proof (test output, the finished result) doesn't count.
 
 - **A bar above the message box** shows the goal and the turn count, with **Pause** and **Stop**.
@@ -133,8 +137,16 @@ Pushes are never forced. Your token is saved on your computer and handed to git 
 Each user gets a Linux desktop in the cloud with Chrome, Firefox and other apps. Bots use it through the **Desktop** tool, and you watch it live or **Take over** with your own mouse. Nothing runs on your PC.
 
 - **No key needed.** Connect GitHub and the desktop and code sandbox run through **Peep's cloud**. It signs you in with that GitHub account and applies fair limits: one desktop per person, up to 45 minutes, stopping itself after 15 minutes idle. Prefer your own account? Add your [E2B](https://e2b.dev) key in Settings → Tools and it's used instead.
+<p align="center">
+  <img src="docs/reader.svg" alt="A screenshot costs many image tokens, the page reader gives a numbered list the bot clicks by number" width="860">
+</p>
+
 - **A page reader, not screenshots.** For websites the bot gets the page as text: a numbered list of what can be clicked, plus the visible text. It says "click 7" and gets the new page back. No image to send, so it's quick and cheap, and it works with models that can't see pictures. Screenshots are still there for anything the reader can't see.
 - **Watch what it did.** Click any picture in a chat to open the in-app viewer. Step through every screenshot with the arrow keys, jump from the thumbnail strip, or press **Watch as video** to play the whole run back.
+
+<p align="center">
+  <img src="docs/film.svg" alt="The picture viewer plays back every step the bot took like a video" width="860">
+</p>
 
 ## Connections
 
@@ -152,6 +164,10 @@ Turn it on and your bots become citizens of a little town.
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/town-dark.png">
     <img alt="The Peepland grid with blocks painted in each bot's colour, bots walking on top and a build log" src="docs/screens/town-light.png" width="760">
   </picture>
+</p>
+
+<p align="center">
+  <img src="docs/town.svg" alt="A Peepland grid filling in with houses, trees and flowers while bots wander across it" width="860">
 </p>
 
 - **A town they build.** With the switch on, bots take turns building by themselves while the page is open: houses, paths, benches, fountains and pets, each painted in the builder's colour.
