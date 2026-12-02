@@ -1650,6 +1650,12 @@
     .wide-chat .room-host { max-width: 960px; }
     .room-bar { display: flex; flex-direction: column; align-items: center; gap: 10px; animation: riseIn var(--t-slow) var(--ease-out) both; }
     .room-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+    .goal-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 6px 8px 6px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 13px; }
+    .goal-bar[hidden] { display: none; }
+    .goal-bar b { font-weight: 650; }
+    .goal-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+    .goal-meta { color: var(--muted); white-space: nowrap; }
+    .goal-bar .room-btn { height: 28px; padding: 0 12px; }
     .room-btn { height: 34px; padding: 0 14px; border: none; border-radius: 12px; background: var(--soft); font-size: 13px; font-weight: 550; color: var(--ink); cursor: pointer; transition: background-color var(--t-fast) ease, transform var(--t-press) var(--ease-out); }
     .room-btn:hover, .room-btn.on { background: var(--selected); }
     .room-btn:active { transform: scale(0.97); }
@@ -1990,7 +1996,17 @@
 
 
 
-    .build-wrap { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }
+    .mcp-gal { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+    .mcp-gal-group { margin: 12px 0 4px; font-size: 12px; font-weight: 650; color: var(--muted); }
+    .mcp-row { display: flex; flex-direction: column; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+    .mcp-row:first-of-type { border-top: none; }
+    .mcp-row-main { display: flex; align-items: center; gap: 12px; }
+    .mcp-row-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .mcp-row-words b { font-size: 13.5px; font-weight: 600; }
+    .mcp-row-words span { font-size: 12.5px; color: var(--muted); }
+    .mcp-row .room-btn { height: 30px; }
+    .mcp-ask { display: flex; flex-direction: column; gap: 6px; }
+    .build-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .build-log { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
     .build-entry { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
     .build-entry .bot, .build-you { width: 26px; height: 26px; grid-row: span 3; }
@@ -2089,6 +2105,33 @@
 
     .desktop-on { padding: 1px 7px; border-radius: 7px; background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); font-size: 11px; font-weight: 700; }
     .desktop-on[hidden] { display: none; }
+    .shot-view { position: fixed; inset: 0; z-index: 140; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 56px 1fr 56px; background: rgb(8 8 10 / 0.92); color: #f2f2f2; opacity: 0; visibility: hidden; transition: opacity 120ms ease, visibility 0s linear 120ms; }
+    .shot-view.open { opacity: 1; visibility: visible; transition: opacity 140ms ease, visibility 0s; }
+    .app-frame .shot-view { top: var(--frame); }
+    .shot-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 12px 14px 8px 20px; font-size: 13.5px; }
+    .shot-cap { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .shot-count { color: #a8a8ad; white-space: nowrap; }
+    .shot-btn { height: 32px; min-width: 32px; padding: 0 12px; border: none; border-radius: 10px; background: rgb(255 255 255 / 0.1); color: inherit; font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; display: inline-grid; place-items: center; transition: background-color 120ms ease; }
+    .shot-btn:hover { background: rgb(255 255 255 / 0.18); }
+    .shot-stage { min-height: 0; display: grid; place-items: center; padding: 4px 0; }
+    .shot-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; background: #fff; transform: scale(0.985); transition: transform 160ms var(--ease-out); }
+    .shot-view.open .shot-stage img { transform: none; }
+    .shot-nav { align-self: center; justify-self: center; width: 40px; height: 40px; border: none; border-radius: 50%; background: rgb(255 255 255 / 0.1); color: inherit; cursor: pointer; display: grid; place-items: center; transition: background-color 120ms ease; }
+    .shot-nav:hover:not(:disabled) { background: rgb(255 255 255 / 0.2); }
+    .shot-nav:disabled { opacity: 0.25; cursor: default; }
+    .shot-strip { grid-column: 1 / -1; display: flex; gap: 8px; padding: 10px 20px 16px; overflow-x: auto; justify-content: center; }
+    .shot-strip button { flex: none; width: 92px; height: 58px; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: #222; cursor: pointer; opacity: 0.6; transition: opacity 120ms ease, border-color 120ms ease; }
+    .shot-strip button:hover { opacity: 0.9; }
+    .shot-strip button.at { opacity: 1; border-color: #f2f2f2; }
+    .shot-strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tool-pictures img { cursor: zoom-in; }
+    .shot-play-all { align-self: flex-end; height: 30px; }
+    @media (max-width: 640px) { .shot-view { grid-template-columns: 0 1fr 0; } .shot-nav { display: none; } }
+    @media (prefers-reduced-motion: reduce) { .shot-view, .shot-stage img { transition: none; } }
+    .desk-pop { transform: translateY(12px) scale(0.985); transition: transform var(--t-fast) var(--ease-out); }
+    .modal-backdrop.open .desk-pop { transform: none; transition: transform var(--t-slow) var(--spring); }
+    .desk-screen iframe { opacity: 0; transition: opacity 260ms ease; }
+    .desk-screen iframe.ready { opacity: 1; }
     .desk-pop { width: 100%; max-width: 1120px; height: min(860px, 100%); display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border: 1px solid var(--line-2); border-radius: 22px; box-shadow: var(--pop); }
     .desk-pop .room-btn.primary { background: var(--ink); color: var(--bg); }
     .desk-state { font-size: 12.5px; color: var(--muted); }
@@ -2364,6 +2407,14 @@
           <button type="button" class="btn btn-primary btn-sm" id="setupNote">Connect a model</button>
         </div>
 
+        <div class="goal-bar" id="goalBar" hidden>
+          <b>Goal</b>
+          <span class="goal-text" id="goalText"></span>
+          <span class="goal-meta" id="goalMeta"></span>
+          <button type="button" class="room-btn" id="goalPause">Pause</button>
+          <button type="button" class="room-btn" id="goalStop">Stop</button>
+        </div>
+
         <form class="prompt-box" id="promptForm" novalidate>
           <div class="peek" id="peek" aria-hidden="true"></div>
           <div class="plus-menu slash-menu" id="slashMenu" role="listbox" aria-label="Skills"></div>
@@ -2528,12 +2579,6 @@
             <small class="muted">The town is a grid. It grows by itself (flowers spread, trees seed, storms flood the shore), and while this page is open your bots take turns writing a few lines of build code to change it. One model call every couple of minutes.</small>
             <div class="build-wrap">
               <div class="build-log" id="buildLog"></div>
-              <div class="build-mine">
-                <b>Write your own</b>
-                <textarea id="buildCode" rows="4" spellcheck="false" placeholder="RECT ~ 6 1 8 2&#10;LINE l 0 4 6 4&#10;PUT h 15 7&#10;SAY a pond and a lit path"></textarea>
-                <small class="muted build-legend" id="buildLegend"></small>
-                <div class="build-actions"><button type="button" class="room-btn primary" id="buildRun">Run my code</button><button type="button" class="room-btn" id="buildNow">Let a bot build</button><button type="button" class="link-btn" id="buildReset">Reset the map</button></div>
-              </div>
             </div>
           </section>
           <section class="town-card wide" id="jobsCard">
@@ -2599,6 +2644,20 @@
     </div>
   </div>
 
+  <div class="shot-view" id="shotView" aria-hidden="true" role="dialog" aria-label="Pictures from this chat">
+    <div class="shot-top">
+      <span class="shot-cap" id="shotCap"></span>
+      <span class="shot-count" id="shotCount"></span>
+      <span class="files-space"></span>
+      <button type="button" class="shot-btn" id="shotPlay">Play</button>
+      <button type="button" class="shot-btn" id="shotClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.400 4 12 9.600 17.600 4 20 6.400 14.400 12 20 17.600 17.600 20 12 14.400 6.400 20 4 17.600 9.600 12 4 6.400z"/></svg></button>
+    </div>
+    <button type="button" class="shot-nav prev" id="shotPrev" aria-label="Previous"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <div class="shot-stage"><img id="shotImg" alt=""></div>
+    <button type="button" class="shot-nav next" id="shotNext" aria-label="Next"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <div class="shot-strip" id="shotStrip"></div>
+  </div>
+
   <div class="modal-backdrop" id="desktopModal" aria-hidden="true">
     <div class="desk-pop" role="dialog" aria-modal="true" aria-labelledby="deskTitle">
       <header class="files-head">
@@ -2614,8 +2673,8 @@
         <div class="desk-screen" id="deskScreen">
           <div class="desk-empty" id="deskEmpty">
             <b>Your bots' own computer</b>
-            <span>A Linux desktop with Firefox and other apps, running on E2B's cloud. Bots use it with the Desktop tool: they open sites, click, type and read the screen while you watch here. Nothing runs on this PC.</span>
-            <span class="muted">It starts when you press Start or when a bot needs it, and shuts itself down after 30 minutes unused. Each minute it runs uses your E2B credits.</span>
+            <span id="deskAbout">A Linux desktop with Firefox and other apps, running on E2B's cloud. Bots use it with the Desktop tool: they open sites, click, type and read the screen while you watch here. Nothing runs on this PC.</span>
+            <span class="muted" id="deskFine">It starts when you press Start or when a bot needs it, and shuts itself down after 30 minutes unused. Each minute it runs uses your E2B credits.</span>
             <button type="button" class="room-btn" id="deskKey" hidden>Add your E2B key</button>
           </div>
         </div>
@@ -2891,19 +2950,18 @@
 
           <section class="set-card roblox-card" id="robloxCard">
             <div class="roblox-head">
-              <span class="roblox-logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M5.200 2 22 6.500 17.500 22 2 17.700zm8.200 7.500-3.700-1-1 3.800 3.700 1z" fill-rule="evenodd"/></svg></span>
               <div class="roblox-words"><b>Roblox Studio</b><small id="robloxState">Not connected</small></div>
               <button type="button" class="room-btn primary" id="robloxConnect">Connect</button>
-            </div>
-            <small class="muted">Uses Roblox MCP Pro so your bots can read and change your open place: scripts, parts, UI, lighting. In a room, "Send to Studio" puts the scripts the bots wrote straight into your game.</small>
-            <div class="roblox-steps" id="robloxSteps" hidden>
-              <span>1. Install the Studio plugin (once): <button type="button" class="link-btn" id="robloxPlugin">Install plugin</button></span>
-              <span>2. Open Roblox Studio and click the <b>MCP</b> button on the Plugins toolbar.</span>
-              <span>3. <button type="button" class="link-btn" id="robloxCheck">Check again</button></span>
             </div>
           </section>
           <p class="muted">MCP servers give your bots extra tools, such as access to a database or a calendar. Bots ask before each use unless you choose Auto.</p>
           <div class="item-list" id="mcpList"></div>
+          <section class="set-card" id="mcpGallery">
+            <span class="sandbox-name">Popular connections</span>
+            <small class="muted">Add one with a click. Some need a folder or a key first. Programs that run through npx need Node.js; the ones that run through uvx need uv.</small>
+            <input class="input" id="mcpFind" autocomplete="off" placeholder="Search connections" aria-label="Search connections" />
+            <div class="mcp-gal" id="mcpGalList"></div>
+          </section>
           <section class="set-card">
             <span class="sandbox-name">Add a connection</span>
             <div class="seg" id="mcpKind" role="radiogroup" aria-label="Kind of connection">
@@ -3337,7 +3395,7 @@
       "Forget all memories": "انسَ كل الذكريات", "Good morning": "صباح الخير", "Open Peepland": "افتح بيبلاند", "Got it": "حسنًا",
       "Ask-before rules": "قواعد الاستئذان", "Default": "الافتراضي", "Auto": "تلقائي", "Ask": "اسأل", "Never": "أبدًا",
       "Town builders": "بنّاؤو البلدة", "Write your own": "اكتب شيفرتك", "Run my code": "شغّل شيفرتي", "Let a bot build": "دع بوتًا يبني",
-      "Reset the map": "أعد الخريطة", "Nothing built yet. Let a bot build, or write your own code.": "لم يُبنَ شيء بعد. دع بوتًا يبني، أو اكتب شيفرتك.",
+      "Reset the map": "أعد الخريطة", "Nothing built yet. Your bots will start building soon.": "لم يُبنَ شيء بعد. سيبدأ بوتاتك البناء قريبًا.",
       "Land:": "الأرض:", "Nobody owns any land yet.": "لا أحد يملك أرضًا بعد.", "Things": "أشياء", "Jobs done": "أعمال منجزة", "Now:": "الآن:",
       "Roblox Studio": "روبلوكس ستوديو", "Connect": "اتصل", "Reconnect": "أعد الاتصال", "Not connected": "غير متصل",
       "Connected to Studio": "متصل بالاستوديو", "Running, waiting for Studio": "يعمل، بانتظار الاستوديو", "Install plugin": "ثبّت الإضافة",
@@ -6596,6 +6654,7 @@
       chatInner.innerHTML = "";
       document.body.classList.remove("chat-mode");
       resetComposer();
+      if (typeof paintGoal === "function") paintGoal();
       renderSidebar();
       paintSelection();
       updatePlaceholder();
@@ -6636,6 +6695,7 @@
       paintMap();
       paintRoomBar();
       applyThreads(task);
+      paintGoal();
     }
 
     function deleteTask(id) {
@@ -7756,10 +7816,24 @@
           link.rel = "noopener";
           const img = elem("img");
           img.src = link.href;
-          img.alt = `Image ${i + 1} made by the code`;
+          img.decoding = "async";
+          img.alt = p.name === "desktop" ? shotCaption(p) : `Image ${i + 1} made by the code`;
+          img.dataset.caption = img.alt;
           link.append(img);
+          // opens in the app at once, with the other pictures of this chat next to it
+          link.addEventListener("click", (e) => {
+            e.preventDefault();
+            openShots(img);
+          });
           strip.append(link);
         });
+        if (p.name === "desktop") {
+          const play = elem("button", "room-btn shot-play-all");
+          play.type = "button";
+          play.textContent = tr("Watch as video");
+          play.addEventListener("click", () => openShots(strip.querySelector("img"), true));
+          strip.append(play);
+        }
         head.after(strip);
       }
       return step;
@@ -10271,7 +10345,7 @@
 
       const message = input.value.trim();
       if (!message && attachedItems.length === 0) return;
-      const command = /^\/(recap|debate|hotseat|factcheck|everyone|election|law|survival|revolt)\b\s*([\s\S]*)$/i.exec(message);
+      const command = /^\/(goal|recap|debate|hotseat|factcheck|everyone|election|law|survival|revolt)\b\s*([\s\S]*)$/i.exec(message);
       if (command && agents.length && (await runCommand(command[1].toLowerCase(), command[2].trim()))) return;
       if (!agents.length) return openCreator();
       if (!teamMode && !agents.includes(activeAgent)) return toast("Pick a bot first");
@@ -10333,6 +10407,11 @@
       }
       stopWaiting(task.id);
       noteSent(isTeam);
+      if (pendingGoal) {
+        goals.set(task.id, pendingGoal);
+        pendingGoal = null;
+        paintGoal();
+      }
       task.messages.push(userMsg);
       persistTasks();
       renderSidebar(createdId);
@@ -10372,6 +10451,13 @@
         endRun(run);
         finishRun(task.id);
         if (room) afterRoomRun(run);
+        const live = goals.get(task.id);
+        if (live) {
+          if (run.abortController.signal.aborted) {
+            live.paused = true; // Stop was pressed: hold the goal
+            paintGoal();
+          } else goalNext(task);
+        }
       }
     });
 
@@ -12593,7 +12679,8 @@
       const box = settings.sandbox;
       if (!box) return;
       const command = `python -m pip install ${box.package}`;
-      const ready = box.configured && box.installed;
+      const viaCloud = !!box.cloud?.ready && !(box.configured && box.installed);
+      const ready = (box.configured && box.installed) || viaCloud;
       const tool = (settings.tools || []).find((t) => t.name === "sandbox");
       const needs = [!box.installed && "the package", !box.configured && "an API key"].filter(Boolean).join(" and ");
       setText(
@@ -12617,6 +12704,14 @@
           ? "Key saved. Your bots have a cloud desktop (open Desktop in the sidebar)."
           : "Paste your E2B key to give your bots a cloud desktop.");
         document.getElementById("e2bInstall").hidden = true;
+      }
+      if (viaCloud) {
+        // no key and nothing to install: Peep's cloud runs it, signed in with the GitHub account
+        setText(document.getElementById("e2bStatus"), tool?.enabled
+          ? tr(`On, through Peep's cloud (signed in as ${box.cloud.login || "GitHub"}). No key or install needed. Bots can run code and use a desktop. Your code and screenshots pass through that server. A key of your own below uses your own E2B account instead.`)
+          : "Off. Bots can't run code.");
+        document.getElementById("e2bInstall").hidden = true;
+        document.getElementById("e2bForm").hidden = false;
       }
       const holder = document.getElementById("e2bCommand");
       if (!holder.querySelector("button")) {
@@ -12910,11 +13005,143 @@
     });
     showFor(mcpForm, mcpKind);
 
+    // ---- Popular connections: one click adds a ready-made one ----
+    // cmd = a program (stdio), url = a web address (http); ask = what the person fills in first
+    const MCP_GALLERY = [
+      { g: "Files and code", name: "Filesystem", about: "Read and write files in a folder you choose", cmd: "npx -y @modelcontextprotocol/server-filesystem", ask: [{ label: "Folder to share", ph: "C:\\Projects", arg: true }] },
+      { g: "Files and code", name: "Git", about: "Read history, diffs and branches of a repository", cmd: "uvx mcp-server-git --repository", ask: [{ label: "Repository folder", ph: "C:\\Projects\\my-repo", arg: true }] },
+      { g: "Files and code", name: "Desktop Commander", about: "Run commands, edit files and search code on this computer", cmd: "npx -y @wonderwhy-er/desktop-commander@latest" },
+      { g: "Files and code", name: "Obsidian", about: "Read and search the notes in a vault", cmd: "npx -y @mauricio.wolff/mcp-obsidian@latest", ask: [{ label: "Vault folder", ph: "C:\\Users\\you\\Vault", arg: true }] },
+      { g: "Dev tools", name: "Chrome DevTools", about: "Debug and inspect pages in a real Chrome", cmd: "npx -y chrome-devtools-mcp@latest" },
+      { g: "Dev tools", name: "Playwright", about: "Drive a browser: open pages, click, fill forms", cmd: "npx -y @playwright/mcp@latest" },
+      { g: "Dev tools", name: "Context7", about: "Up-to-date docs for libraries and frameworks", cmd: "npx -y @upstash/context7-mcp" },
+      { g: "Dev tools", name: "Docker", about: "Manage containers, images and volumes", cmd: "uvx mcp-server-docker" },
+      { g: "Dev tools", name: "Kubernetes", about: "Inspect and manage a cluster with kubectl", cmd: "npx -y mcp-server-kubernetes" },
+      { g: "Dev tools", name: "shadcn/ui", about: "Browse and add shadcn components", cmd: "npx -y shadcn@latest mcp" },
+      { g: "Dev tools", name: "Shopify Dev", about: "Shopify docs and API schemas", cmd: "npx -y @shopify/dev-mcp@latest" },
+      { g: "Dev tools", name: "AWS Documentation", about: "Search and read the AWS docs", cmd: "uvx awslabs.aws-documentation-mcp-server@latest" },
+      { g: "Dev tools", name: "Sequential Thinking", about: "Helps a bot break a hard problem into steps", cmd: "npx -y @modelcontextprotocol/server-sequential-thinking" },
+      { g: "Dev tools", name: "Time", about: "Current time and time zone conversion", cmd: "uvx mcp-server-time" },
+      { g: "Web and search", name: "Fetch", about: "Download a web page and turn it into text", cmd: "uvx mcp-server-fetch" },
+      { g: "Web and search", name: "DuckDuckGo Search", about: "Web search, no key needed", cmd: "uvx duckduckgo-mcp-server" },
+      { g: "Web and search", name: "Brave Search", about: "Web and local search", cmd: "npx -y @modelcontextprotocol/server-brave-search", env: [{ k: "BRAVE_API_KEY", label: "Brave API key" }] },
+      { g: "Web and search", name: "Tavily", about: "Search and extract made for AI", cmd: "npx -y tavily-mcp@latest", env: [{ k: "TAVILY_API_KEY", label: "Tavily API key" }] },
+      { g: "Web and search", name: "Exa", about: "Meaning-based web search", cmd: "npx -y exa-mcp-server", env: [{ k: "EXA_API_KEY", label: "Exa API key" }] },
+      { g: "Web and search", name: "Firecrawl", about: "Scrape and crawl whole sites", cmd: "npx -y firecrawl-mcp", env: [{ k: "FIRECRAWL_API_KEY", label: "Firecrawl API key" }] },
+      { g: "Web and search", name: "Perplexity", about: "Answers with sources from the web", cmd: "npx -y @perplexity-ai/mcp-server", env: [{ k: "PERPLEXITY_API_KEY", label: "Perplexity API key" }] },
+      { g: "Web and search", name: "Apify", about: "Run ready-made scrapers and automations", cmd: "npx -y @apify/actors-mcp-server", env: [{ k: "APIFY_TOKEN", label: "Apify token" }] },
+      { g: "Web and search", name: "Wikipedia", about: "Look up and read Wikipedia articles", cmd: "uvx wikipedia-mcp" },
+      { g: "Web and search", name: "Google Maps", about: "Places, directions and distances", cmd: "npx -y @modelcontextprotocol/server-google-maps", env: [{ k: "GOOGLE_MAPS_API_KEY", label: "Google Maps API key" }] },
+      { g: "Docs online (no setup)", name: "DeepWiki", about: "Ask questions about any public GitHub repository", url: "https://mcp.deepwiki.com/mcp" },
+      { g: "Docs online (no setup)", name: "Context7 (online)", about: "Library docs, without installing anything", url: "https://mcp.context7.com/mcp" },
+      { g: "Docs online (no setup)", name: "Microsoft Learn", about: "Search Microsoft's official docs", url: "https://learn.microsoft.com/api/mcp" },
+      { g: "Docs online (no setup)", name: "Cloudflare Docs", about: "Search the Cloudflare docs", url: "https://docs.mcp.cloudflare.com/mcp" },
+      { g: "Docs online (no setup)", name: "Hugging Face", about: "Search models, datasets and papers", url: "https://huggingface.co/mcp", head: [{ label: "Hugging Face token" }] },
+      { g: "Data", name: "SQLite", about: "Query a SQLite database file", cmd: "uvx mcp-server-sqlite --db-path", ask: [{ label: "Database file", ph: "C:\\data\\app.db", arg: true }] },
+      { g: "Data", name: "Postgres", about: "Read-only SQL on a Postgres database", cmd: "npx -y @modelcontextprotocol/server-postgres", ask: [{ label: "Connection URL", ph: "postgresql://user:pass@localhost/db", arg: true }] },
+      { g: "Data", name: "MongoDB", about: "Query and explore a MongoDB database", cmd: "npx -y mongodb-mcp-server --connectionString", ask: [{ label: "Connection string", ph: "mongodb://localhost:27017", arg: true }] },
+      { g: "Data", name: "Supabase", about: "Manage a Supabase project and its database", cmd: "npx -y @supabase/mcp-server-supabase@latest --access-token", ask: [{ label: "Supabase access token", ph: "sbp_...", arg: true }] },
+      { g: "Data", name: "Airtable", about: "Read and write Airtable bases", cmd: "npx -y airtable-mcp-server", env: [{ k: "AIRTABLE_API_KEY", label: "Airtable token" }] },
+      { g: "Data", name: "Memory", about: "A knowledge graph the bots can remember things in", cmd: "npx -y @modelcontextprotocol/server-memory" },
+      { g: "Work", name: "Notion", about: "Search and edit pages and databases", cmd: "npx -y @notionhq/notion-mcp-server", env: [{ k: "NOTION_TOKEN", label: "Notion integration token" }] },
+      { g: "Work", name: "Slack", about: "Read channels and post messages", cmd: "npx -y @modelcontextprotocol/server-slack", env: [{ k: "SLACK_BOT_TOKEN", label: "Slack bot token" }, { k: "SLACK_TEAM_ID", label: "Slack team ID" }] },
+      { g: "Work", name: "Figma", about: "Read Figma designs to build from", cmd: "npx -y figma-developer-mcp --stdio", env: [{ k: "FIGMA_API_KEY", label: "Figma access token" }] },
+      { g: "Work", name: "Stripe", about: "Customers, payments and products", cmd: "npx -y @stripe/mcp --tools=all --api-key", ask: [{ label: "Stripe restricted key", ph: "rk_test_...", arg: true }] },
+    ];
+    const mcpGalFind = document.getElementById("mcpFind");
+    function paintGallery() {
+      const wanted = mcpGalFind.value.trim().toLowerCase();
+      const have = new Set((settings.mcp || []).map((c) => c.name.toLowerCase()));
+      const list = MCP_GALLERY.filter((m) => !wanted || `${m.name} ${m.about} ${m.g}`.toLowerCase().includes(wanted));
+      const holder = document.getElementById("mcpGalList");
+      if (!list.length) return holder.replaceChildren(textNode("p", "muted", tr("Nothing matches.")));
+      const out = [];
+      let group = "";
+      list.forEach((m) => {
+        if (m.g !== group) {
+          group = m.g;
+          out.push(textNode("div", "mcp-gal-group", tr(group)));
+        }
+        out.push(galleryRow(m, have.has(m.name.toLowerCase())));
+      });
+      holder.replaceChildren(...out);
+    }
+    function galleryRow(m, added) {
+      const row = elem("div", "mcp-row");
+      const main = elem("div", "mcp-row-main");
+      const words = elem("div", "mcp-row-words");
+      words.append(textNode("b", "", m.name), textNode("span", "", tr(m.about)));
+      const btn = elem("button", "room-btn");
+      btn.type = "button";
+      btn.textContent = tr(added ? "Added" : "Add");
+      btn.disabled = added;
+      main.append(words, btn);
+      row.append(main);
+      const fields = [...(m.ask || []), ...(m.env || []), ...(m.head || [])];
+      let open = null;
+      const add = async (values) => {
+        const q = (v) => (/\s/.test(v) ? `"${v}"` : v);
+        let body;
+        if (m.url) {
+          const token = (values[0] || "").trim();
+          body = { name: m.name, url: m.url, headers: token ? `Authorization: Bearer ${token}` : "" };
+        } else {
+          let i = 0;
+          let command = m.cmd;
+          (m.ask || []).forEach(() => (command += ` ${q(values[i++].trim())}`));
+          const env = (m.env || []).map((e) => `${e.k}=${values[i++].trim()}`).join("\n");
+          body = { name: m.name, command, env };
+        }
+        btn.disabled = true;
+        if (await send("POST", "/api/mcp", body)) {
+          toast(tr(`${m.name} added`));
+          renderConnections();
+          paintGallery();
+        } else btn.disabled = false;
+      };
+      btn.addEventListener("click", () => {
+        if (!fields.length) return add([]);
+        if (open) {
+          open.remove();
+          open = null;
+          return;
+        }
+        open = elem("div", "mcp-ask");
+        const inputs = fields.map((f) => {
+          const input = elem("input", "input ltr");
+          input.placeholder = f.label + (f.ph ? `, like ${f.ph}` : "");
+          input.setAttribute("aria-label", f.label);
+          input.autocomplete = "off";
+          input.spellcheck = false;
+          return input;
+        });
+        const go = elem("button", "room-btn primary");
+        go.type = "button";
+        go.textContent = tr("Add");
+        go.addEventListener("click", () => {
+          const values = inputs.map((i) => i.value);
+          if (m.url ? false : values.some((v) => !v.trim())) return toast(tr("Fill in every box first"));
+          add(values);
+        });
+        open.append(...inputs, go);
+        row.append(open);
+        inputs[0].focus();
+      });
+      return row;
+    }
+    mcpGalFind.addEventListener("input", paintGallery);
+
     const MCP_STATES = { ready: "Connected", connecting: "Connecting\u2026", error: "Failed", off: "Off" };
     let mcpShown = "";
 
+    let galNames = null;
     function renderConnections() {
       const list = settings.mcp || [];
+      const names = list.map((c) => c.name).join("|");
+      if (names !== galNames) {
+        galNames = names;
+        paintGallery(); // the Add buttons show which ones you already have
+      }
       const signature = JSON.stringify(list);
       const holder = document.getElementById("mcpList");
       if (signature === mcpShown && holder.childElementCount) return; // don't redraw under the pointer
@@ -13996,6 +14223,93 @@
 
 
 
+    // ---- Picture viewer: step through what the bot saw, in the app ----
+    function shotCaption(p) {
+      const a = p.args || {};
+      const bits = [a.action || "screenshot"];
+      if (a.text) bits.push(`"${String(a.text).slice(0, 60)}"`);
+      else if (a.x != null && a.y != null) bits.push(`${a.x}, ${a.y}`);
+      else if (a.url) bits.push(String(a.url).slice(0, 80));
+      else if (a.key) bits.push(String(a.key));
+      return bits.join(" ");
+    }
+    const shotView = document.getElementById("shotView");
+    const shotState = { list: [], at: 0, timer: 0 };
+    function paintShot() {
+      const { list, at } = shotState;
+      const cur = list[at];
+      if (!cur) return;
+      document.getElementById("shotImg").src = cur.src;
+      document.getElementById("shotCap").textContent = cur.caption;
+      document.getElementById("shotCount").textContent = `${at + 1} / ${list.length}`;
+      document.getElementById("shotPrev").disabled = at === 0;
+      document.getElementById("shotNext").disabled = at === list.length - 1;
+      document.querySelectorAll("#shotStrip button").forEach((b, i) => b.classList.toggle("at", i === at));
+      document.querySelector("#shotStrip .at")?.scrollIntoView({ block: "nearest", inline: "center" });
+      [list[at + 1], list[at - 1]].forEach((n) => n && (new Image().src = n.src)); // the next one is ready before you press
+    }
+    function stopShotPlay() {
+      clearInterval(shotState.timer);
+      shotState.timer = 0;
+      document.getElementById("shotPlay").textContent = tr("Play");
+    }
+    function goShot(i) {
+      shotState.at = Math.max(0, Math.min(shotState.list.length - 1, i));
+      paintShot();
+    }
+    function openShots(clicked, autoplay = false) {
+      const imgs = [...document.querySelectorAll("#chatInner .tool-pictures img")];
+      shotState.list = imgs.map((im) => ({ src: im.currentSrc || im.src, caption: im.dataset.caption || im.alt || "" }));
+      shotState.at = Math.max(0, imgs.indexOf(clicked));
+      document.getElementById("shotStrip").replaceChildren(...shotState.list.map((it, i) => {
+        const b = elem("button");
+        b.type = "button";
+        b.title = it.caption;
+        const t = elem("img");
+        t.src = it.src;
+        t.alt = "";
+        b.append(t);
+        b.addEventListener("click", () => {
+          stopShotPlay();
+          goShot(i);
+        });
+        return b;
+      }));
+      stopShotPlay();
+      shotView.classList.add("open");
+      shotView.setAttribute("aria-hidden", "false");
+      paintShot();
+      if (autoplay) {
+        goShot(0);
+        document.getElementById("shotPlay").click();
+      }
+    }
+    function closeShots() {
+      stopShotPlay();
+      shotView.classList.remove("open");
+      shotView.setAttribute("aria-hidden", "true");
+    }
+    document.getElementById("shotClose").addEventListener("click", closeShots);
+    document.getElementById("shotPrev").addEventListener("click", () => (stopShotPlay(), goShot(shotState.at - 1)));
+    document.getElementById("shotNext").addEventListener("click", () => (stopShotPlay(), goShot(shotState.at + 1)));
+    document.getElementById("shotPlay").addEventListener("click", () => {
+      if (shotState.timer) return stopShotPlay();
+      if (shotState.at >= shotState.list.length - 1) goShot(0);
+      document.getElementById("shotPlay").textContent = tr("Pause");
+      shotState.timer = setInterval(() => (shotState.at >= shotState.list.length - 1 ? stopShotPlay() : goShot(shotState.at + 1)), 800);
+    });
+    shotView.addEventListener("mousedown", (e) => (e.target === shotView || e.target.classList.contains("shot-stage")) && closeShots());
+    window.addEventListener("keydown", (e) => {
+      if (!shotView.classList.contains("open")) return;
+      if (e.key === "Escape") closeShots();
+      else if (e.key === "ArrowRight") (stopShotPlay(), goShot(shotState.at + 1));
+      else if (e.key === "ArrowLeft") (stopShotPlay(), goShot(shotState.at - 1));
+      else if (e.key === " ") document.getElementById("shotPlay").click();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+
     // ---- The bots' cloud desktop ----
     const deskModal = document.getElementById("desktopModal");
     let deskInfo = null;
@@ -14024,7 +14338,16 @@
       document.getElementById("deskStop").hidden = !d.running;
       document.getElementById("deskMode").hidden = !d.running;
       document.getElementById("deskKey").hidden = d.configured !== false;
+      document.getElementById("deskKey").textContent = tr(d.needs_github ? "Connect GitHub" : "Add your E2B key");
       document.getElementById("deskStart").disabled = d.configured === false;
+      document.getElementById("deskAbout").textContent = tr(d.cloud || d.needs_github
+        ? "A Linux desktop with Firefox and other apps, running in Peep's cloud. Bots use it with the Desktop tool: they open sites, click, type and read the screen while you watch here. Nothing runs on this PC."
+        : "A Linux desktop with Firefox and other apps, running on E2B's cloud. Bots use it with the Desktop tool: they open sites, click, type and read the screen while you watch here. Nothing runs on this PC.");
+      document.getElementById("deskFine").textContent = tr(d.needs_github
+        ? "It's included with Peep, so you don't need a key. Connect your GitHub account and it's ready."
+        : d.cloud
+          ? "It's included with Peep, so you don't need a key. It starts when you press Start or when a bot needs it, and shuts itself down after 15 minutes unused. One desktop at a time, up to 45 minutes."
+          : "It starts when you press Start or when a bot needs it, and shuts itself down after 30 minutes unused. Each minute it runs uses your E2B credits.");
       const screen = document.getElementById("deskScreen");
       const src = d.running ? (deskMode === "drive" ? d.url : d.view_url) : "";
       screen.classList.toggle("watch", deskMode === "watch");
@@ -14037,6 +14360,7 @@
           frame.src = src;
           frame.title = tr("The bots' desktop");
           frame.allow = "clipboard-read; clipboard-write";
+          frame.addEventListener("load", () => frame.classList.add("ready"));
           screen.prepend(frame);
         }
       }
@@ -14071,8 +14395,9 @@
     });
     document.getElementById("deskStop").addEventListener("click", () => deskStatus("stop"));
     document.getElementById("deskKey").addEventListener("click", () => {
+      const needsGithub = !!(deskInfo && deskInfo.needs_github);
       closeDesktop();
-      openSettings("tools");
+      openSettings(needsGithub ? "mcp" : "tools");
     });
     document.querySelectorAll("#deskMode button").forEach((b) => b.addEventListener("click", () => {
       deskMode = b.dataset.mode;
@@ -14285,9 +14610,9 @@
       if (!st) return;
       const r = robloxStatus;
       st.className = r?.studio ? "ok" : r?.connected ? "warn" : "";
-      st.textContent = !r ? tr("Not connected") : r.studio ? tr(r.place ? `Connected to ${r.place}` : "Connected to Studio") : r.connected ? tr("Running, waiting for Studio") : tr("Not connected");
-      document.getElementById("robloxConnect").textContent = tr(r?.connected ? "Reconnect" : "Connect");
-      document.getElementById("robloxSteps").hidden = !r?.connected || !!r?.studio;
+      st.textContent = r?.studio ? tr(r.place ? `Connected to ${r.place}` : "Connected to Studio")
+        : r?.connected ? tr("Waiting for Studio. Open it and click MCP on the Plugins toolbar.") : tr("Not connected");
+      document.getElementById("robloxConnect").textContent = tr(r?.studio ? "Reconnect" : r?.connected ? "Check" : "Connect");
     }
     async function robloxDo(action, extra = {}) {
       try {
@@ -14302,30 +14627,24 @@
     }
     document.getElementById("robloxConnect").addEventListener("click", async (e) => {
       const b = e.currentTarget;
+      if (robloxStatus?.connected && !robloxStatus.studio) { // already running: just look again
+        const again = await robloxDo("status");
+        if (again) toast(tr(again.message), { duration: 6000 });
+        return;
+      }
       b.disabled = true;
-      document.getElementById("robloxState").textContent = tr("Starting Roblox MCP Pro...");
+      document.getElementById("robloxState").textContent = tr("Setting up...");
+      const first = !robloxStatus?.connected;
       const r = await robloxDo("connect");
+      if (r?.connected && first) await robloxDo("install_plugin"); // the Studio plugin goes in with the same click
       b.disabled = false;
       if (r) {
-        toast(tr(r.message), { duration: 7000 });
+        toast(tr(r.connected && first ? "Done. Restart Roblox Studio, then click MCP on the Plugins toolbar." : r.message), { duration: 8000 });
         if (r.connected) {
           settings = await api("GET", "/api/settings").catch(() => settings);
           renderConnections();
         }
       }
-    });
-    document.getElementById("robloxCheck").addEventListener("click", async () => {
-      const r = await robloxDo("status");
-      if (r) toast(tr(r.message), { duration: 6000 });
-    });
-    document.getElementById("robloxPlugin").addEventListener("click", async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      b.textContent = tr("Installing...");
-      const r = await robloxDo("install_plugin");
-      b.disabled = false;
-      b.textContent = tr("Install plugin");
-      if (r) toast(tr("Plugin installed. Restart Roblox Studio, then click MCP on the Plugins toolbar."), { duration: 8000 });
     });
     // look once when the Connections page opens, if a Roblox connection exists
     document.querySelector('.set-tab[data-tab="mcp"]')?.addEventListener("click", () => {
@@ -15167,8 +15486,97 @@
       return `[From the earlier chat "${t.title}"]\n${lines.join("\n")}`;
     }
 
+    // ---- /goal: keep working until a condition holds ----
+    const GOAL_MAX = 20;
+    const goals = new Map(); // task id -> { text, turns, max, paused, checking, reason }
+    let pendingGoal = null; // set by /goal in a brand new chat; picked up when the chat is created
+    function paintGoal() {
+      let g;
+      try {
+        g = goals.get(currentTaskId); // not defined yet while the page is still starting
+      } catch {
+        return;
+      }
+      document.getElementById("goalBar").hidden = !g;
+      if (!g) return;
+      document.getElementById("goalText").textContent = g.text;
+      document.getElementById("goalText").title = g.text;
+      document.getElementById("goalMeta").textContent = tr(g.checking ? "Checking..." : g.paused ? `Paused, turn ${g.turns} of ${g.max}` : `Turn ${g.turns} of ${g.max}`);
+      document.getElementById("goalPause").textContent = tr(g.paused ? "Resume" : "Pause");
+    }
+    function goalNote(task, text) {
+      const m = { role: "event", kind: "goal", text };
+      task.messages.push(m);
+      if (currentTaskId === task.id) renderMessage(m, true);
+      persistTasks();
+    }
+    function goalDigest(task) {
+      return task.messages.filter((m) => m.role !== "event" && !m.whisper).slice(-14).map((m) => ({
+        who: m.role === "user" ? "User" : getName(agentById(m.role === "team" ? m.leadId : m.agentId)),
+        text: messageText(m),
+      })).filter((m) => m.text);
+    }
+    // after every turn: ask the judge, then either finish or start the next turn
+    async function goalNext(task) {
+      const g = goals.get(task.id);
+      if (!g || g.paused || g.checking) return;
+      g.turns += 1;
+      g.checking = true;
+      paintGoal();
+      let r;
+      try {
+        r = await api("POST", "/api/goal", { condition: g.text, agent_id: String(task.leadId || task.agentId), messages: goalDigest(task) });
+      } catch (err) {
+        g.checking = false;
+        g.paused = true;
+        goalNote(task, `Goal paused: ${err.message}`);
+        return paintGoal();
+      }
+      g.checking = false;
+      if (goals.get(task.id) !== g) return paintGoal(); // cleared while checking
+      if (r.verdict === "met" || r.verdict === "impossible") {
+        goals.delete(task.id);
+        goalNote(task, r.verdict === "met" ? `Goal reached after ${g.turns} turn${g.turns === 1 ? "" : "s"}. ${r.reason}` : `Goal can't be reached. ${r.reason}`);
+        return paintGoal();
+      }
+      g.reason = r.reason;
+      if (g.turns >= g.max) {
+        g.paused = true;
+        goalNote(task, `Goal paused after ${g.max} turns. ${r.reason} Type /goal resume to keep going.`);
+        return paintGoal();
+      }
+      if (currentTaskId !== task.id || input.value.trim()) {
+        g.paused = true;
+        goalNote(task, `Goal paused so it doesn't interrupt you. ${r.reason} Type /goal resume to keep going.`);
+        return paintGoal();
+      }
+      paintGoal();
+      input.value = `Keep going. The goal isn't met yet: ${r.reason}`;
+      autoResize();
+      updateSendState();
+      setTimeout(() => form.requestSubmit(), 0);
+    }
+    document.getElementById("goalStop").addEventListener("click", () => {
+      const task = tasks.find((t) => t.id === currentTaskId);
+      if (!task || !goals.has(task.id)) return;
+      goals.delete(task.id);
+      goalNote(task, "Goal cleared");
+      paintGoal();
+    });
+    document.getElementById("goalPause").addEventListener("click", () => {
+      const g = goals.get(currentTaskId);
+      if (!g) return;
+      if (!g.paused) {
+        g.paused = true;
+        return paintGoal();
+      }
+      input.value = "/goal resume";
+      form.requestSubmit();
+    });
+
     // ---- Built-in slash commands, next to skills ----
     const COMMANDS = [
+      { id: "goal", name: "Goal", description: "Keep working until done: /goal all tests pass" },
       { id: "recap", name: "Recap", description: "Sum up this chat in three lines" },
       { id: "debate", name: "Debate", description: "Turn this chat into a debate room" },
       { id: "hotseat", name: "Hot seat", description: "Everyone questions one bot: /hotseat @Name" },
@@ -15194,6 +15602,43 @@
         setTimeout(() => form.requestSubmit(), 0);
         return true;
       };
+      if (name === "goal") {
+        const word = rest.toLowerCase();
+        const g = task ? goals.get(task.id) : null;
+        if (!rest) {
+          resetComposer();
+          toast(g ? `Goal: ${g.text} (turn ${g.turns} of ${g.max})` : "No goal set. Try /goal every test passes");
+          return true;
+        }
+        if (["clear", "stop", "off", "cancel", "none", "reset"].includes(word)) {
+          resetComposer();
+          if (g) {
+            goals.delete(task.id);
+            goalNote(task, "Goal cleared");
+          } else toast("No goal set");
+          paintGoal();
+          return true;
+        }
+        if (word === "pause") {
+          resetComposer();
+          if (!g) return toast("No goal set"), true;
+          g.paused = true;
+          paintGoal();
+          return true;
+        }
+        if (word === "resume") {
+          if (!g) return resetComposer(), toast("No goal set"), true;
+          g.paused = false;
+          if (g.turns >= g.max) g.max = g.turns + GOAL_MAX;
+          paintGoal();
+          return sendAgain(`Keep going on the goal: ${g.text}`);
+        }
+        const turns = /\b(?:stop after|max(?:imum)?)\s+(\d{1,3})\s+(?:turns|tries)\b/i.exec(rest);
+        const made = { text: rest, turns: 0, max: turns ? Math.max(1, Number(turns[1])) : GOAL_MAX, paused: false, checking: false };
+        if (task) goals.set(task.id, made);
+        else pendingGoal = made;
+        return sendAgain(`Goal: ${rest}\n\nKeep working on this on your own until it is completely done, and show proof in your answer (test output, the finished result). Don't stop to ask me; make sensible choices and tell me what you chose.`);
+      }
       if (name === "recap") {
         resetComposer();
         if (!task) return toast("Open a chat first"), true;
@@ -16393,13 +16838,6 @@
     function paintBuilds() {
       const s = townS();
       document.getElementById("autoBuild").setAttribute("aria-checked", String(s.autobuild !== false));
-      const legend = document.getElementById("buildLegend");
-      if (!legend.textContent) {
-        legend.textContent = "PUT tile x y · LINE tile x1 y1 x2 y2 · RECT tile x1 y1 x2 y2 · SAY words\n" +
-            "SPAWN thing x y name · REMOVE x y · TASK job · things: bench sign statue fountain flag campfire pet tent well tower cake box\n" +
-          ". empty  ~ water  = road  s sand  T tree  f flowers  h house  H hall  g farm  r rock  b bridge  m market  l lamp\nWhat a bot builds takes its colour. x 0-23, y 0-9";
-        legend.style.whiteSpace = "pre-wrap";
-      }
       const log = document.getElementById("buildLog");
       const list = (s.builds || []).slice(-6).reverse();
       log.replaceChildren(...(list.length ? list.map((b) => {
@@ -16417,7 +16855,7 @@
         code.dataset.keep = "";
         row.append(code);
         return row;
-      }) : [textNode("p", "muted", tr("Nothing built yet. Let a bot build, or write your own code."))]));
+      }) : [textNode("p", "muted", tr("Nothing built yet. Your bots will start building soon."))]));
     }
     // a bot walks over to what it built and says what it is
     function showBuild(b) {
@@ -16437,8 +16875,6 @@
     }
     async function botBuild(quiet, task) {
       if (!townS().on || townBusy) return;
-      const btn = document.getElementById("buildNow");
-      btn.disabled = true;
       try {
         const r = await api("POST", "/api/society/run", { action: "build", task, member_ids: townCast().map((a) => String(a.id)) });
         appSettings.society = r.society;
@@ -16456,8 +16892,6 @@
         else if (!quiet) toast(tr(`${getName(agentById(r.build?.who))} couldn't decide what to do. Try again.`));
       } catch (err) {
         if (!quiet) toast(err.message);
-      } finally {
-        btn.disabled = false;
       }
     }
     async function townTick() {
@@ -16487,28 +16921,6 @@
       clearInterval(tickTimer);
       clearInterval(buildTimer);
     }
-    document.getElementById("buildNow").addEventListener("click", () => botBuild(false));
-    document.getElementById("buildRun").addEventListener("click", async () => {
-      const text = document.getElementById("buildCode").value.trim();
-      if (!text) return document.getElementById("buildCode").focus();
-      try {
-        const r = await api("POST", "/api/society/run", { action: "code", text });
-        appSettings.society = r.society;
-        paintGrid();
-        paintBuilds();
-        paintJobs();
-      } catch (err) {
-        toast(err.message);
-      }
-    });
-    document.getElementById("buildReset").addEventListener("click", async () => {
-      const r = await send("PUT", "/api/society", { reset_map: true });
-      if (r) {
-        appSettings.society = r.society;
-        paintGrid();
-        paintBuilds();
-      }
-    });
     document.getElementById("autoBuild").addEventListener("click", async () => {
       const r = await send("PUT", "/api/society", { autobuild: townS().autobuild === false });
       if (r) {

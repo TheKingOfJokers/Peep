@@ -71,7 +71,8 @@ def start(api_key: str, by: str = "") -> dict:
         _box.update(sandbox=None, url="", view_url="", error="")
         try:
             sandbox_class = importlib.import_module(MODULE).Sandbox
-            sandbox = sandbox_class.create(api_key=api_key, resolution=SIZE, timeout=LIFETIME)
+            sandbox = sandbox_class.create(api_key=api_key, resolution=SIZE, timeout=LIFETIME,
+                                              network={"allow_public_traffic": True})  # the live view is protected by its own key
             sandbox.stream.start(require_auth=True)
             key = sandbox.stream.get_auth_key()
             url = sandbox.stream.get_url(auth_key=key)
@@ -128,6 +129,8 @@ def _num(args: dict, key: str):
 def act(api_key: str, args: dict, by: str = "") -> tuple[bool, str, str]:
     """Do one thing on the desktop. Returns (ok, what happened, screenshot as base64 or "")."""
     action = str(args.get("action") or "screenshot").strip().lower()
+    if action in ("go", "read", "click_item", "type_item", "press", "scroll_page", "back"):
+        return False, "The text page reader works through Peep's cloud only. Use the picture actions here (open, click, type).", ""
     if action not in ACTIONS:
         return False, f"Unknown action '{action}'. Use one of: {', '.join(ACTIONS)}.", ""
     try:

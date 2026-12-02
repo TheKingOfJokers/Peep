@@ -206,7 +206,12 @@ TOOLS: list[dict] = [
         "risky": True,
         "description": (
             "Use your own cloud computer: a Linux desktop (1024x768) with Firefox and other apps, that the user can "
-            "watch live. Every action returns a fresh screenshot, so look before you click. Actions: screenshot; "
+            "watch live. FOR WEBSITES, PREFER THE PAGE READER (fast, no pictures): go (url) opens a page in Chrome and "
+            "returns it as text with numbered items; read refreshes that view; click_item / type_item (id, text, "
+            "submit=true presses enter) act on a number from the list and return the new page; press (keys), "
+            "scroll_page (direction, amount) and back work the same way. Only use the picture actions when the reader "
+            "can't see something (canvas, games, popups, other apps). The picture actions return a fresh screenshot, "
+            "so look before you click. Actions: screenshot; "
             "click / double_click / right_click at x,y; move to x,y; drag from x,y to to_x,to_y; type text; key "
             "(like 'enter', 'tab', 'ctrl+l', 'ctrl+c'); scroll up/down (amount, optionally at x,y); open a URL or "
             "file (target); launch an app (target, like 'firefox' or 'code'); wait seconds. To browse, open the URL. "
@@ -215,8 +220,12 @@ TOOLS: list[dict] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["screenshot", "click", "double_click", "right_click", "move", "drag",
+                "action": {"type": "string", "enum": ["go", "read", "click_item", "type_item", "press", "scroll_page", "back",
+                                                      "screenshot", "click", "double_click", "right_click", "move", "drag",
                                                       "type", "key", "scroll", "open", "launch", "wait"]},
+                "url": {"type": "string", "description": "For go: the page address."},
+                "id": {"type": "integer", "description": "For click_item and type_item: the number from the page list."},
+                "submit": {"type": "boolean", "description": "For type_item: press enter after typing."},
                 "x": {"type": "integer", "description": "Pixels from the left (0-1023)."},
                 "y": {"type": "integer", "description": "Pixels from the top (0-767)."},
                 "to_x": {"type": "integer", "description": "For drag: where to drop, from the left."},

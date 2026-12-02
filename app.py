@@ -47,6 +47,7 @@ from typing import Callable
 
 import agents
 import mcp_client
+import cloud
 import desktop
 import github
 import sandbox
@@ -402,6 +403,9 @@ def normalize_brief(saved) -> dict:
             "bot": str(saved.get("bot") or ""), "at": int(saved.get("at") or 0)}
 
 
+READER_ACTIONS = ("go", "read", "click_item", "type_item", "press", "scroll_page", "back")  # the desktop's text actions
+
+
 def ask_once(provider: dict, model: str, system: str, prompt: str, cancelled, max_tokens: int = 700) -> str:
     """One plain model call, no tools, nothing streamed to the page."""
     messages = [{"role": "user", "content": prompt}]
@@ -532,6 +536,8 @@ def public_settings(settings: dict) -> dict:
             "key_hint": key_hint(settings["e2b_api_key"]),
             "installed": sandbox.installed(),
             "desktop": desktop.installed(),
+            "cloud": {"available": cloud.available(), "ready": bool(cloud_token(settings)),
+                      "login": gh_settings(settings)["login"]},
             "exe": FROZEN,
             "package": sandbox.PACKAGE,
         },
@@ -649,6 +655,19 @@ def public_github(settings: dict) -> dict:
     }
 
 
+NO_CLOUD = "No E2B key is saved and Peep's cloud isn't available. Add a key in Settings → Tools, or connect GitHub (Settings → Connections)."
+
+
+def own_e2b(settings: dict, module) -> bool:
+    """The user's own E2B key, with the package that uses it installed."""
+    return bool(settings["e2b_api_key"]) and module.installed()
+
+
+def cloud_token(settings: dict) -> str:
+    """The GitHub sign-in that Peep's cloud takes, or '' when there is no cloud or no sign-in."""
+    return gh_settings(settings)["token"] if cloud.available() else ""
+
+
 def public_connections(settings: dict) -> list[dict]:
     return [{**mcp_client.public(s), **MCP.state(s["id"])} for s in settings["mcp_servers"]]
 
@@ -681,9 +700,9 @@ def enabled_tool_specs(settings: dict, body: dict, missing: list | None = None) 
     disabled = set(settings["disabled_tools"])
     if options.get("web-search") is False:
         disabled.update({"webfetch", "websearch"})
-    if not (settings["e2b_api_key"] and sandbox.installed()):
+    if not (own_e2b(settings, sandbox) or cloud_token(settings)):
         disabled.add("sandbox")  # don't offer a tool that cannot work yet
-    if not (settings["e2b_api_key"] and desktop.installed()):
+    if not (own_e2b(settings, desktop) or cloud_token(settings)):
         disabled.add("desktop")
     if not github.git_path():
         disabled.update({"git", "git_save", "github"})
@@ -738,8 +757,13 @@ def run_agent_tool(name: str, args: dict, workspace, cancelled, on_output=None) 
             return False, f"Bad arguments: {e}", []
     if name == "desktop":
         with _settings_lock:
-            api_key = load_settings()["e2b_api_key"]
-        ok, output, shot = desktop.act(api_key, args)
+            settings = load_settings()
+        if own_e2b(settings, desktop):
+            ok, output, shot = desktop.act(settings["e2b_api_key"], args)
+        elif cloud_token(settings):
+            ok, output, shot = cloud.desktop_act(cloud_token(settings), args)
+        else:
+            ok, output, shot = False, NO_CLOUD, ""
         images: list[str] = []
         if shot:
             kind = "png" if shot.startswith("png:") else "jpeg"
@@ -755,8 +779,13 @@ def run_agent_tool(name: str, args: dict, workspace, cancelled, on_output=None) 
             ok, output = tools.run_tool(name, args, workspace)
         return ok, output, []
     with _settings_lock:
-        api_key = load_settings()["e2b_api_key"]
-    ok, output, pictures = sandbox.run(api_key, args, cancelled)
+        settings = load_settings()
+    if own_e2b(settings, sandbox):
+        ok, output, pictures = sandbox.run(settings["e2b_api_key"], args, cancelled)
+    elif cloud_token(settings):
+        ok, output, pictures = cloud.sandbox_run(cloud_token(settings), args)
+    else:
+        ok, output, pictures = False, NO_CLOUD, []
     images: list[str] = []
     for picture in pictures:
         try:
@@ -2162,7 +2191,7 @@ class AgentRun:
                 raise Cancelled()
             live.flush()
         self.emit(tool_result_event("tool_result", call_id, ok, output, images, time.monotonic() - started))
-        if name == "desktop" and images:
+        if name == "desktop" and images and (args or {}).get("action") not in READER_ACTIONS:  # reader steps: the picture is for the user only
             found = read_image(images[0])
             if found:
                 self._shot = {"media_type": found[0], "data": base64.b64encode(found[1]).decode()}
@@ -5368,6 +5397,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/room/files": self._save_room_files,
             "/api/roblox": self._roblox,
             "/api/desktop": self._desktop,
+            "/api/goal": self._goal,
             "/api/github": self._github,
             "/api/society/run": self._society_run,
             "/api/initiative": self._initiative,
@@ -6481,12 +6511,66 @@ class Handler(BaseHTTPRequestHandler):
         except github.GitHubError as e:
             return self._error(str(e))
 
+    def _goal(self, body: dict) -> None:
+        """/goal: a separate model call judges whether the condition is met, from what the chat shows."""
+        condition = str(body.get("condition") or "").strip()[:4000]
+        if not condition:
+            return self._error("Say what the goal is.")
+        with _settings_lock:
+            settings = load_settings()
+        agent = settings["agents"].get(str(body.get("agent_id") or ""))
+        if agent is None:
+            return self._error("That bot no longer exists.", 404, "not_found")
+        provider = next((p for p in settings["providers"] if p["id"] == agent.get("provider_id")), None)
+        model = (agent.get("model") or (provider or {}).get("model", "")).strip()
+        if provider is None or not model:
+            return self._error("No model is set for this bot.", 400, "no_provider")
+        lines = []
+        for m in (body.get("messages") or [])[-14:]:
+            if isinstance(m, dict) and m.get("text"):
+                lines.append(f"{str(m.get('who') or '?')[:40]}: {str(m['text'])[:2500]}")
+        prompt = (
+            "You are the strict judge of a goal that an AI assistant is working on by itself. Decide from the "
+            "conversation alone (you cannot run anything) whether the goal's condition is now shown to be true.\n"
+            "Answer MET only if the conversation itself shows proof (results, output, the finished work). A claim "
+            "like 'done' without evidence is NOT_YET. Answer IMPOSSIBLE only if the condition can never be met "
+            "(it contradicts itself, or something required is permanently unavailable). Otherwise NOT_YET.\n"
+            "Write exactly two lines:\nVERDICT: MET or NOT_YET or IMPOSSIBLE\nREASON: one short sentence. For NOT_YET, "
+            "say what is still missing and the next thing to do.\n\n"
+            f"GOAL CONDITION:\n{condition}\n\nCONVERSATION (newest last):\n" + "\n\n".join(lines))
+        said = ask_once(provider, model, "You judge whether a goal has been reached. Be strict and brief.", prompt,
+                        CancelEvent(), 300)
+        if not said:
+            return self._error("The judge didn't answer. Try again in a moment.")
+        verdict = re.search(r"VERDICT:\s*\**\s*(MET|NOT[_ ]YET|IMPOSSIBLE)", said, re.I)
+        why = re.search(r"REASON:\s*(.+)", said, re.I | re.S)
+        word = verdict.group(1).upper().replace(" ", "_") if verdict else "NOT_YET"
+        self._send_json({"verdict": word.lower(), "reason": (why.group(1).strip() if why else said)[:400]})
+
     def _desktop(self, body: dict) -> None:
         """The bots' cloud desktop: start it, stop it, or look at it."""
         action = body.get("action") or "status"
         with _settings_lock:
-            key = load_settings()["e2b_api_key"]
+            settings = load_settings()
+        key = settings["e2b_api_key"]
+        token = "" if own_e2b(settings, desktop) else cloud_token(settings)
         try:
+            if token:  # no key of their own: Peep's cloud runs it
+                if action == "start":
+                    return self._send_json({**cloud.desktop_start(token), "configured": True, "cloud": True})
+                if action == "stop":
+                    return self._send_json({**cloud.desktop_stop(token), "configured": True, "cloud": True})
+                if action == "screenshot":
+                    ok, said, shot = cloud.desktop_act(token, {"action": "screenshot"})
+                    if not ok:
+                        return self._error(said)
+                    kind = "png" if shot.startswith("png:") else "jpeg"
+                    return self._send_json({"shot": f"data:image/{kind};base64,{shot.removeprefix('png:')}"})
+                return self._send_json({**cloud.desktop_status(token), "configured": True, "cloud": True})
+            if cloud.available() and not own_e2b(settings, desktop):  # Peep's cloud is there, but GitHub isn't connected
+                if action == "status":
+                    return self._send_json({**desktop.status(), "configured": False, "needs_github": True})
+                return self._error("Connect GitHub first (Settings → Connections). Peep's cloud signs you in with it.")
             if action == "start":
                 return self._send_json(desktop.start(key, "user"))
             if action == "stop":
@@ -6497,7 +6581,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error(said)
                 kind = "png" if shot.startswith("png:") else "jpeg"
                 return self._send_json({**desktop.status(), "shot": f"data:image/{kind};base64,{shot.removeprefix('png:')}"})
-        except RuntimeError as e:
+        except (RuntimeError, cloud.CloudError) as e:
             return self._error(str(e))
         self._send_json({**desktop.status(), "configured": bool(key)})
 
